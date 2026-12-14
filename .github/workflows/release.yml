@@ -1,0 +1,61 @@
+name: Publish release
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: skillportage-release
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - name: Build and test the offline package
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          package="skillportage-$version.tgz"
+          npm pack --ignore-scripts --silent
+          npm install --offline --ignore-scripts --prefix smoke "./$package"
+          test "$(smoke/node_modules/.bin/skillportage --version)" = "$version"
+          smoke/node_modules/.bin/skillportage demo --html SkillPortage-Demo.html
+          sha256sum SkillPortage-Demo.html "$package" > SHA256SUMS.txt
+          mkdir dist
+          cp SkillPortage-Demo.html "$package" SHA256SUMS.txt dist/
+          cp "releases/v$version.md" dist/notes.md
+          echo "v$version" > dist/tag
+      - uses: actions/upload-artifact@v7
+        with:
+          name: distribution
+          path: dist/
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: distribution
+      - name: Publish the verified build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag=$(cat tag)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          sha256sum -c SHA256SUMS.txt
+          gh release create "$tag" --target "$GITHUB_SHA" \
+            --title "SkillPortage $tag · Preview, adapt and sync agent skills" \
+            --notes-file notes.md SkillPortage-Demo.html "skillportage-${tag#v}.tgz" SHA256SUMS.txt
