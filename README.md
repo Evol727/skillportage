@@ -1,10 +1,25 @@
 # SkillPortage
 
-**Move a skill between coding agents and see exactly what changes.**
+**See which skills live in each agent. Pick where they go next.**
 
-[中文说明](README.zh-CN.md) · [Download interactive demo](https://github.com/Evol727/skillportage/releases/download/v0.1.0/SkillPortage-Demo.html) · [Releases](https://github.com/Evol727/skillportage/releases) · [Report an adapter issue](https://github.com/Evol727/skillportage/issues/new?template=compatibility.md)
+[中文说明](README.zh-CN.md) · [Download interactive demo](https://github.com/Evol727/skillportage/releases/download/v0.2.0/SkillPortage-Demo.html) · [Releases](https://github.com/Evol727/skillportage/releases) · [Report an adapter issue](https://github.com/Evol727/skillportage/issues/new?template=compatibility.md)
 
-A local CLI and offline diff viewer for `SKILL.md` folders. Start from a skill you already use, choose destinations and review two separate diffs. **Adaptation** compares the source with the proposed output. **Destination** shows exactly which files would change on disk.
+**[Download Windows x64 portable](https://github.com/Evol727/skillportage/releases/download/v0.2.0/SkillPortage-Windows-x64.zip)** · [CLI](#try-it-in-a-minute) · [Checksums](https://github.com/Evol727/skillportage/releases/download/v0.2.0/SHA256SUMS.txt)
+
+![SkillPortage desktop with five changes queued in a sample profile](docs/desktop-en.png)
+
+## Windows desktop
+
+Extract the **entire ZIP**, then double-click `SkillPortage.exe`. The runtime is included. This build is unsigned. Check the release source and SHA-256 before running. The example above uses synthetic data.
+
+1. **Find your agents.** On launch, the app checks common configuration folders, app data and commands on PATH without running them. Missing personal folders appear together. Choose **Set folder** to browse or confirm a suggested location. Use **Add agent** for an undetected app or custom skill library.
+2. **Pick skills.** Each row is a skill. Click its name to see copies, choose a source when names coincide, then toggle target cells. Click a column header to select the filtered rows in bulk. Use **Columns** to hide clients you don't use.
+3. **Review and install.** Preview the whole batch, including different sources, and expand file changes. **Adaptation** compares the source with the proposed output. **Destination** shows what would change on disk. Blocked rows can be removed before confirming.
+4. **Undo.** Revert the latest shared batch after checking the affected paths. Local edits are protected. Turning off a pending switch just removes the selection.
+
+The desktop scans **personal** folders. For project paths use the CLI. Detection is heuristic. Residual data can come from uninstalled clients, and some clients read other agents' roots. In particular, a checkmark records a copy in the selected folder, not proof of runtime activation. Supported built-ins and the most recently modified cached plugin versions are labeled separately. Source-only copies can depend on tools unavailable elsewhere.
+
+Manual paths stay in `~/.skillportage/desktop.json` alongside history (or in `SKILLPORTAGE_STATE_DIR`). UI preferences use Electron's per-user profile. Portable means no installer. The app still stores local preferences. Run `SkillPortage.exe --demo` to explore a separate sample profile.
 
 ### What happens to a manual-only skill?
 
@@ -30,16 +45,16 @@ A blocked row pauses the **whole batch**. Select only the reviewed targets to co
 
 ## Try it in a minute
 
-Download the [HTML demo](https://github.com/Evol727/skillportage/releases/download/v0.1.0/SkillPortage-Demo.html) and open it locally. No installation required. Filter **Conflict** to see an edit that would be lost, then **Blocked** to see why a conversion stops.
+Download the [HTML demo](https://github.com/Evol727/skillportage/releases/download/v0.2.0/SkillPortage-Demo.html) and open it locally. No installation required. Filter **Conflict** to see an edit that would be lost, then **Blocked** to see why a conversion stops.
 
 For the CLI, use Node.js 22+ and npm. The release tarball includes both runtime dependencies.
 
 ```sh
-npm install -g https://github.com/Evol727/skillportage/releases/download/v0.1.0/skillportage-0.1.0.tgz
+npm install -g https://github.com/Evol727/skillportage/releases/download/v0.2.0/skillportage-0.2.0.tgz
 skillportage demo
 ```
 
-Open `skillportage-demo.html`. This command uses synthetic data in a temporary folder. To work offline, download the tarball once and run `npm install -g --offline ./skillportage-0.1.0.tgz`.
+Open `skillportage-demo.html`. This command uses synthetic data in a temporary folder. To work offline, download the tarball once and run `npm install -g --offline ./skillportage-0.2.0.tgz`.
 
 <details>
 <summary>Run from a source checkout without global installation</summary>
@@ -83,12 +98,12 @@ Paths supplied through `--path` point to **the parent of skill folders**. Repeat
 
 ## Compatibility
 
-**19 path presets** for 18 agent families. Run `skillportage agents` and `skillportage agents --project .` for the exact resolved paths.
+**22 CLI path presets** for 21 agent families. Run `skillportage agents` and `skillportage agents --project .` for the exact resolved paths. Desktop discovery also checks Windows Hermes data, agent-specific environment paths and select bundled skill folders.
 
 | Level | IDs |
 | --- | --- |
 | Explicit invocation mapping | `claude`, `codex`, `cursor`, `codex-legacy` |
-| Portable skill folders and validation | `gemini`, `copilot`, `opencode`, `hermes`, `antigravity`, `windsurf`, `openclaw`, `kiro`, `qwen`, `trae`, `qoder`, `roo`, `cline`, `continue`, `kilo`, custom IDs |
+| Portable skill folders and validation | `gemini`, `copilot`, `opencode`, `hermes`, `antigravity`, `windsurf`, `openclaw`, `kiro`, `qwen`, `trae`, `qoder`, `roo`, `cline`, `continue`, `kilo`, `deepseek`, `codebuddy`, `grok`, custom IDs |
 
 - Codex uses `.agents/skills`. Use `codex-legacy` to read older `.codex/skills` collections. Some agents search several directories. Choose one destination for shared paths.
 - Discovery checks direct skill folders and up to two category levels. Output is flat. Duplicate names block the batch. Hidden and system directories are skipped during discovery.

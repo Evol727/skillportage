@@ -21,6 +21,9 @@ export const agents = {
   cline: ['.agents/skills'],
   continue: ['.continue/skills'],
   kilo: ['.kilo/skills', '.agents/skills'],
+  deepseek: ['.dsh/skills'],
+  codebuddy: ['.codebuddy/skills'],
+  grok: ['.grok/skills'],
   'codex-legacy': ['.codex/skills', '.codex/skills'],
 }
 

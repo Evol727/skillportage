@@ -1,0 +1,51 @@
+// The demo profile never enumerates the user's own folders or PATH.
+import fs from 'node:fs'
+import path from 'node:path'
+
+export function populate(home) {
+  for (const root of [
+    '.claude/skills',
+    '.cursor/skills',
+    '.agents/skills',
+    '.codex',
+    '.gemini/skills',
+    '.config/opencode/skills',
+    '.hermes/skills',
+    '.copilot/skills',
+    '.openclaw',
+  ]) {
+    fs.mkdirSync(path.join(home, root), { recursive: true })
+  }
+  const put = (dir, name, description, extra = '') => {
+    const root = path.join(home, dir, name)
+    fs.mkdirSync(root, { recursive: true })
+    fs.writeFileSync(
+      path.join(root, 'SKILL.md'),
+      '---\nname: ' +
+        name +
+        '\ndescription: ' +
+        description +
+        '\n' +
+        extra +
+        '---\n\n' +
+        description +
+        '\n',
+    )
+  }
+  put('.claude/skills', 'api-review', 'Review API changes before publishing.')
+  put('.cursor/skills', 'api-review', 'Check API migrations and examples.')
+  put(
+    '.claude/skills',
+    'brief',
+    'Draft a one-page project brief.',
+    'disable-model-invocation: true\n',
+  )
+  put('.cursor/skills-cursor', 'code-review', 'Review a change for regressions.')
+  put('.agents/skills', 'data-report', 'Summarize a dataset and its limitations.')
+  put('.gemini/skills', 'design-check', 'Review spacing, contrast and hierarchy.')
+  put('.claude/skills', 'doc-writer', 'Write an onboarding guide.')
+  put('.codex/plugins/cache/demo/docs/1/skills', 'markdown', 'Prepare a Markdown table.')
+  put('.config/opencode/skills', 'release-notes', 'Draft release notes.')
+  put('.hermes/skills', 'summarize', 'Summarize the main ideas.')
+  put('.copilot/skills', 'test-plan', 'Prioritize tests for a proposed change.')
+}

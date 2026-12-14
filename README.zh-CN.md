@@ -2,24 +2,39 @@
 
 **把技能同步给不同的 AI 助手，先看清哪些内容会被改写。**
 
-[English](README.md) · [下载交互式演示](https://github.com/Evol727/skillportage/releases/download/v0.1.0/SkillPortage-Demo.html) · [版本发布](https://github.com/Evol727/skillportage/releases) · [反馈适配问题](https://github.com/Evol727/skillportage/issues/new?template=compatibility.md)
+[English](README.md) · [下载交互式演示](https://github.com/Evol727/skillportage/releases/download/v0.2.0/SkillPortage-Demo.html) · [版本发布](https://github.com/Evol727/skillportage/releases) · [反馈适配问题](https://github.com/Evol727/skillportage/issues/new?template=compatibility.md)
 
-在同一台电脑上，把一个来源的技能复制到多个 Agent。离线报告有两个视图。**适配差异**展示源技能为了兼容目标做了哪些调整，**目标文件**展示本次会新增、改动或移除哪些文件。
+**[下载 Windows x64 免安装版](https://github.com/Evol727/skillportage/releases/download/v0.2.0/SkillPortage-Windows-x64.zip)** · [校验文件](https://github.com/Evol727/skillportage/releases/download/v0.2.0/SHA256SUMS.txt)
+
+![示例环境中的技能矩阵，有五项同步任务等待预览](docs/desktop-zh.png)
+
+## Windows 桌面版
+
+完整解压 ZIP，双击 `SkillPortage.exe`。无需另装 Node.js。该版本未签名，请从项目发布页下载并核对 SHA-256。图中使用模拟数据。
+
+1. **确认目录。** 启动时检查常见配置目录、应用数据和命令行程序的位置，不会执行 Agent。找不到的个人技能目录会集中弹窗提示。点「指定目录」浏览文件夹，或直接保存建议路径，首次确认同步时再创建。如果整个应用没被识别，点「添加 Agent」选择预设或自定义技能库。
+2. **勾选技能。** 每行代表一个技能，每列代表一个目标。点技能名查看各份副本，同名时可切换来源。可以逐格勾选或点列头批量选择筛选结果，也可以隐藏不用的列。
+3. **预览并安装。** 支持把多个来源的技能一次分配给不同目标。展开「适配变化」和「目标文件」核对实际差异。清除冲突项后，点击「确认安装」才会写入。
+4. **撤销。** 左下角可预览并撤销最近一批同步。本地有手动修改时停止。取消勾选只会移出待同步清单。
+
+桌面版处理个人目录，项目级目录可通过命令行操作。配置残留可能来自已卸载的客户端，多个 Agent 也可能读取同一个共享目录。矩阵里的对勾表示找到文件副本，实际加载情况要在目标应用里核对。内置和插件缓存作为额外只读来源，缓存取最近修改的版本。复制后可能仍需原客户端的专用工具。
+
+手动指定的目录存放在 `~/.skillportage/desktop.json`，可通过 `SKILLPORTAGE_STATE_DIR` 更换位置。应用外观等偏好保存在 Electron 的本机用户目录。使用 `SkillPortage.exe --demo` 可在独立的示例环境中体验。
 
 例如，你有一个只允许手动运行的 Claude Code 技能。同步给 Codex 时，工具会把 `disable-model-invocation: true` 转为 `agents/openai.yaml` 里的 `policy.allow_implicit_invocation: false`。同步给 Cursor 时保留原开关。若目标缺少已验证的等价设置，例如 Gemini CLI，整批暂停。可以缩小目标范围再试。
 
 ## 快速体验
 
-下载 [HTML 演示](https://github.com/Evol727/skillportage/releases/download/v0.1.0/SkillPortage-Demo.html)，双击用浏览器打开即可。切换「冲突」检查可能被覆盖的内容，切换「已阻止」了解无法转换的原因。示例只含模拟数据。
+下载 [HTML 演示](https://github.com/Evol727/skillportage/releases/download/v0.2.0/SkillPortage-Demo.html)，双击用浏览器打开即可。切换「冲突」检查可能被覆盖的内容，切换「已阻止」了解无法转换的原因。示例只含模拟数据。
 
 命令行需要 Node.js 22 或更高版本及 npm。发布包已包含运行依赖。
 
 ```sh
-npm install -g https://github.com/Evol727/skillportage/releases/download/v0.1.0/skillportage-0.1.0.tgz
+npm install -g https://github.com/Evol727/skillportage/releases/download/v0.2.0/skillportage-0.2.0.tgz
 skillportage demo
 ```
 
-打开当前目录生成的 `skillportage-demo.html`。也可以先下载压缩包，再执行 `npm install -g --offline ./skillportage-0.1.0.tgz`。
+打开当前目录生成的 `skillportage-demo.html`。也可以先下载压缩包，再执行 `npm install -g --offline ./skillportage-0.2.0.tgz`。
 
 ### 从自己的技能开始
 
@@ -49,9 +64,9 @@ skillportage undo --apply
 
 ## 兼容范围
 
-共 19 个路径预设，覆盖 18 类 Agent。Claude Code、Codex 和 Cursor 之间提供手动调用策略转换。Codex 默认使用 `.agents/skills`，旧目录 `.codex/skills` 可用 `codex-legacy` 读取。多个 Agent 可能发现同一个共享目录，调用限制只对识别对应字段的客户端有效。
+共 22 个命令行路径预设，覆盖 21 类 Agent。Claude Code、Codex 和 Cursor 之间提供手动调用策略转换。Codex 默认使用 `.agents/skills`，旧目录 `.codex/skills` 可用 `codex-legacy` 读取。多个 Agent 可能发现同一个共享目录，调用限制只对识别对应字段的客户端有效。
 
-其余预设提供技能目录复制和通用校验，包括 Gemini CLI、GitHub Copilot、OpenCode、Hermes、Antigravity、Windsurf、OpenClaw、Kiro、Qwen、Trae、Qoder、Roo、Cline、Continue 和 Kilo。预设通过模拟目录测试，未逐一启动所有客户端验证。
+其余预设提供技能目录复制和通用校验，包括 Gemini CLI、GitHub Copilot、OpenCode、Hermes、Antigravity、Windsurf、OpenClaw、Kiro、Qwen、Trae、Qoder、Roo、Cline、Continue、Kilo、DeepSeek、CodeBuddy 和 Grok。预设通过模拟目录测试，未逐一启动所有客户端验证。
 
 - 支持直接存放和最多两层分类目录，输出按技能名平铺。跳过隐藏目录，重名时停止。
 - `SKILL.md` 使用 UTF-8 和 YAML 文件头，必须有描述。名称缺失时从目录补全，名称须与目录一致，使用小写英文字母、数字和单个连字符。

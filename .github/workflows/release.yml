@@ -39,8 +39,33 @@ jobs:
           name: distribution
           path: dist/
           if-no-files-found: error
+  desktop:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - run: node scripts/build-windows.mjs
+      - name: Start the isolated desktop and archive it
+        shell: pwsh
+        run: |
+          $proc = Start-Process -FilePath 'dist\SkillPortage\SkillPortage.exe' -ArgumentList '--smoke-test' -WindowStyle Hidden -PassThru
+          if (!$proc.WaitForExit(45000) -or $proc.ExitCode -ne 0) { throw "Desktop smoke test failed" }
+          tar.exe -a -cf SkillPortage-Windows-x64.zip -C dist SkillPortage
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: SkillPortage-Windows-x64.zip
+          compression-level: 0
+          if-no-files-found: error
   publish:
-    needs: build
+    needs: [build, desktop]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -48,6 +73,13 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: distribution
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows
+      - name: Verify Windows archive
+        run: |
+          unzip -tq SkillPortage-Windows-x64.zip
+          sha256sum SkillPortage-Windows-x64.zip >> SHA256SUMS.txt
       - name: Publish the verified build
         env:
           GH_TOKEN: ${{ github.token }}
@@ -58,4 +90,4 @@ jobs:
           sha256sum -c SHA256SUMS.txt
           gh release create "$tag" --target "$GITHUB_SHA" \
             --title "SkillPortage $tag · Preview, adapt and sync agent skills" \
-            --notes-file notes.md SkillPortage-Demo.html "skillportage-${tag#v}.tgz" SHA256SUMS.txt
+            --notes-file notes.md SkillPortage-Windows-x64.zip SkillPortage-Demo.html "skillportage-${tag#v}.tgz" SHA256SUMS.txt

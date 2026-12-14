@@ -3,5 +3,8 @@ node_modules/
 *.tgz
 *.html
 !src/review.html
+!desktop/index.html
 .DS_Store
 coverage/
+dist/
+*.zip

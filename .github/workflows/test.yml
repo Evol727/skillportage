@@ -21,5 +21,5 @@ jobs:
       - run: npm test
       - run: npm run demo
       - run: npm pack --silent
-      - run: npm install --prefix smoke --offline --ignore-scripts ./skillportage-0.1.0.tgz
+      - run: npm install --prefix smoke --offline --ignore-scripts ./skillportage-0.2.0.tgz
       - run: node smoke/node_modules/skillportage/bin/skillportage.js --version

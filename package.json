@@ -1,8 +1,9 @@
 {
   "name": "skillportage",
-  "version": "0.1.0",
+  "version": "0.2.0",
+  "productName": "SkillPortage",
   "type": "module",
-  "description": "Preview, adapt and sync local agent skills with per-file diffs and undo.",
+  "description": "Discover, adapt and sync local agent skills with a desktop matrix, CLI and undo.",
   "license": "MIT",
   "bundleDependencies": ["yaml", "diff"],
   "author": "Evol727",
