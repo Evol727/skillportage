@@ -1,0 +1,153 @@
+#!/usr/bin/env node
+import fs from 'node:fs'
+import path from 'node:path'
+import { parseArgs, stripVTControlCharacters } from 'node:util'
+import { directories } from '../src/agents.js'
+import { inventory, contains } from '../src/files.js'
+import { plan, summary } from '../src/plan.js'
+import { apply, history, undoPlan, stateDir } from '../src/history.js'
+import { demo, report } from '../src/report.js'
+
+const help = `SkillPortage · Local agent skill sync
+
+  skillportage demo [--html demo.html]       Try a disposable example
+  skillportage agents [--project DIR]        List presets and resolved directories
+  skillportage scan [--project DIR]          Discover installed skills
+  skillportage plan --from claude --to codex,cursor [--html review.html]
+  skillportage sync --from claude --to codex,cursor --only my-skill --apply
+  skillportage undo [--apply]                Preview or undo the last batch across scopes
+
+  --path ID=DIR     Override a skills root or register a custom one (repeatable)
+  --project DIR     Use project paths instead of personal paths
+  --only A,B        Limit source skills by name
+  --html FILE       Write an offline review to a NEW file (may contain private text)
+  --json            Machine-readable summary
+  --apply           Commit sync or undo. Without this, skill directories stay unchanged
+  --version         Show version
+`
+
+const list = (s) => (s === undefined ? [] : s.split(',').map((v) => v.trim()))
+const log = (s) =>
+  console.log(stripVTControlCharacters(String(s)).replace(/[\x00-\x08\x0b-\x1f\x7f]/g, ''))
+
+function main() {
+  const string = { type: 'string' },
+    bool = { type: 'boolean' }
+  const { positionals, values: v } = parseArgs({
+    allowPositionals: true,
+    options: {
+      from: string,
+      to: string,
+      only: string,
+      project: string,
+      path: { ...string, multiple: true },
+      html: string,
+      apply: bool,
+      json: bool,
+      help: { ...bool, short: 'h' },
+      version: bool,
+    },
+  })
+  const [command] = positionals
+  if (v.version)
+    return log(JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url))).version)
+  if (!command || v.help || command === 'help') return log(help)
+  if (positionals.length !== 1) throw Error('Unexpected arguments. See --help')
+  const flags = {
+    scan: ['project', 'path'],
+    agents: ['project', 'path'],
+    demo: ['html'],
+    plan: ['from', 'to', 'only', 'project', 'path', 'html'],
+    sync: ['from', 'to', 'only', 'project', 'path', 'html', 'apply'],
+    undo: ['html', 'apply'],
+  }
+  if (!Object.hasOwn(flags, command)) throw Error('Unknown command. See --help')
+  for (const [key, val] of Object.entries(v)) {
+    if (key !== 'json' && !flags[command].includes(key))
+      throw Error('Unexpected --' + key + ' for ' + command)
+    if (typeof val === 'string' && (!val.trim() || val.startsWith('--')))
+      throw Error('Missing value for --' + key)
+  }
+  const dirs = directories(v.project, v.path)
+  if (command === 'scan' || command === 'agents') {
+    const output = []
+    for (const [agent, root] of dirs) {
+      const entry = { agent, root }
+      if (command === 'scan') {
+        try {
+          entry.skills = inventory(root).map((s) => s.name)
+          if (!entry.skills.length) continue
+        } catch (err) {
+          entry.error = err.message
+        }
+      }
+      output.push(entry)
+    }
+    if (v.json) return log(JSON.stringify(output))
+    if (!output.length) log('No skills found. Try --project . or --path custom=./skills')
+    for (const e of output)
+      log(e.agent.padEnd(15) + e.root + (e.skills ? '  ·  ' + e.skills.join(', ') : e.error || ''))
+    return
+  }
+  const sample = command === 'demo'
+  const state = sample ? null : history()
+  const { rows, previous } = sample
+    ? { rows: demo() }
+    : command === 'undo'
+      ? undoPlan(state)
+      : { rows: plan(dirs, v.from, list(v.to), list(v.only), state.managed) }
+  const html = v.html || (sample && 'skillportage-demo.html')
+  const result = { command, applied: false, rows: summary(rows) }
+  if (html) {
+    const out = path.resolve(html)
+    if (
+      !/\.html?$/i.test(out) ||
+      contains(stateDir(), out) ||
+      (!sample && rows.some((r) => contains(r.dest, out) || contains(r.source, out)))
+    )
+      throw Error('Choose a new .html file outside skills and history')
+    fs.writeFileSync(out, report(summary(rows, true), sample, command === 'undo'), {
+      flag: 'wx',
+      mode: 0o600,
+    })
+    result.report = out
+    if (!v.json) log('Offline review · ' + out)
+  }
+  if (!v.json)
+    for (const r of result.rows) {
+      log(
+        r.status.toUpperCase().padEnd(10) +
+          r.name +
+          '  ' +
+          r.from +
+          ' → ' +
+          r.target +
+          (sample ? '' : '  ' + r.dest),
+      )
+      for (const note of r.notes) log('           ' + note)
+    }
+  const blocked = rows.some((r) => ['blocked', 'conflict'].includes(r.status))
+  if (blocked && !sample) process.exitCode = 2
+  if (v.apply && !blocked) {
+    result.batch = apply(rows, state, previous)
+    result.applied = Boolean(result.batch)
+  }
+  if (v.json) return log(JSON.stringify(result))
+  if (sample) log('Demo · No personal skills read or changed.')
+  else if (blocked) log('No changes · resolve issues or narrow --only / --to.')
+  else if (!v.apply)
+    log('Preview · no changes. Use ' + (previous ? 'undo' : 'sync') + ' with --apply to commit.')
+  else log(result.applied ? (previous ? 'Undid ' : 'Applied ') + result.batch : 'Already in sync.')
+}
+
+try {
+  main()
+} catch (e) {
+  const message = stripVTControlCharacters(e.message)
+  console.error(
+    process.argv.includes('--json')
+      ? JSON.stringify({ error: message })
+      : 'SkillPortage · ' + message,
+  )
+  process.exitCode = 1
+}

@@ -1,0 +1,7 @@
+node_modules/
+.skillportage/
+*.tgz
+*.html
+!src/review.html
+.DS_Store
+coverage/

@@ -1,0 +1,669 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+    />
+    <title>SkillPortage · Review</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        --ink: #182d33;
+        --muted: #52676e;
+        --line: #dce4e5;
+        --accent: #007662;
+        --soft: #e1f6ef;
+      }
+      body {
+        margin: 0;
+        color: var(--ink);
+        background: #f3f6f6;
+        font:
+          14px/1.5 -apple-system,
+          BlinkMacSystemFont,
+          'Segoe UI',
+          'Microsoft YaHei',
+          sans-serif;
+      }
+      button,
+      select,
+      input {
+        font: inherit;
+        color: inherit;
+        background: white;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 8px 12px;
+        min-width: 0;
+      }
+      button,
+      select {
+        cursor: pointer;
+      }
+      button:hover,
+      select:hover {
+        border-color: #6cb4a8;
+      }
+      button:focus-visible,
+      input:focus-visible,
+      select:focus-visible {
+        outline: 3px solid #4fa497;
+      }
+      h1,
+      h2,
+      p {
+        margin: 0;
+      }
+      header {
+        background: #102c33;
+        color: white;
+      }
+      .wrap {
+        width: min(1400px, 93%);
+        margin: auto;
+      }
+      .flex,
+      nav,
+      .brand,
+      .stat,
+      .filters,
+      .tabs,
+      .row,
+      .file,
+      .path {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      nav {
+        height: 68px;
+        justify-content: space-between;
+      }
+      .brand {
+        font-size: 20px;
+        font-weight: 700;
+        letter-spacing: -0.6px;
+      }
+      header button {
+        border-color: #476067;
+        background: none;
+        color: white;
+        padding: 5px 12px;
+        font-size: 13px;
+      }
+      #privacy {
+        color: #97e6cf;
+        margin-right: 14px;
+        font-size: 13px;
+      }
+      #privacy:before {
+        content: '';
+        background: #5dd5ad;
+        width: 7px;
+        height: 7px;
+        display: inline-block;
+        border-radius: 50%;
+        margin-right: 7px;
+      }
+      main {
+        padding: 26px 0 40px;
+      }
+      h1 {
+        font-size: clamp(24px, 2.4vw, 34px);
+        letter-spacing: -1px;
+        line-height: 1.25;
+      }
+      #hint {
+        color: var(--muted);
+        margin: 6px 0 18px;
+      }
+      #sample {
+        font-size: 11px;
+        font-weight: 700;
+        color: #066b5a;
+        background: #d3efe6;
+        border-radius: 5px;
+        padding: 3px 8px;
+        letter-spacing: 1px;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      #stats {
+        display: flex;
+        gap: 10px;
+        margin-bottom: 22px;
+        flex-wrap: wrap;
+      }
+      .stat {
+        flex: 1;
+        padding: 11px 15px;
+        font-weight: 500;
+        justify-content: space-between;
+        border-radius: 10px;
+        white-space: nowrap;
+      }
+      .stat b {
+        font-size: 21px;
+        line-height: 1.3;
+      }
+      .stat[aria-pressed='true'] {
+        background: #173a41;
+        color: white;
+        border-color: #173a41;
+      }
+      .dot {
+        width: 9px;
+        height: 9px;
+        display: inline-block;
+        border-radius: 50%;
+        background: var(--dot, #6d8c94);
+        margin-right: 8px;
+      }
+      .create,
+      .restore {
+        --dot: #0c9973;
+        --bg: #d9f5eb;
+        --fg: #07664c;
+      }
+      .update {
+        --dot: #4a75de;
+        --bg: #e6edff;
+        --fg: #3153a2;
+      }
+      .same {
+        --dot: #889aa3;
+        --bg: #edf1f3;
+        --fg: #53636f;
+      }
+      .conflict {
+        --dot: #d28320;
+        --bg: #fff2d5;
+        --fg: #8b520c;
+      }
+      .blocked,
+      .remove {
+        --dot: #d55e57;
+        --bg: #ffe7e4;
+        --fg: #a53937;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: minmax(315px, 32%) minmax(0, 1fr);
+        gap: 18px;
+        align-items: start;
+      }
+      .panel {
+        border: 1px solid var(--line);
+        border-radius: 13px;
+        background: white;
+        overflow: hidden;
+        box-shadow: 0 3px 8px #233f4704;
+      }
+      .filters {
+        padding: 14px;
+        border-bottom: 1px solid var(--line);
+        gap: 8px;
+      }
+      #search {
+        flex: 1;
+        width: 100%;
+        background: #f8fafa;
+      }
+      #target {
+        max-width: 47%;
+      }
+      #list {
+        max-height: 67vh;
+        overflow: auto;
+      }
+      .row {
+        width: 100%;
+        text-align: left;
+        justify-content: space-between;
+        border-radius: 0;
+        border: 0;
+        border-bottom: 1px solid #edf1f2;
+        padding: 13px 16px;
+        overflow-wrap: anywhere;
+      }
+      .row:hover {
+        background: #f5fbf9;
+      }
+      .row[aria-pressed='true'] {
+        background: #e9f8f4;
+        box-shadow: inset 4px 0 var(--accent);
+      }
+      .row strong {
+        font-size: 15px;
+        display: block;
+      }
+      .row small {
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .pill {
+        background: var(--bg);
+        color: var(--fg);
+        font-size: 12px;
+        font-weight: 600;
+        padding: 3px 9px;
+        border-radius: 6px;
+        white-space: nowrap;
+      }
+      #detail {
+        padding: 22px;
+        min-height: 380px;
+        overflow-wrap: anywhere;
+      }
+      h2 {
+        font-size: 23px;
+        letter-spacing: -0.5px;
+      }
+      .path {
+        margin: 6px 0 15px;
+        color: var(--muted);
+        font:
+          13px/1.6 Consolas,
+          monospace;
+        display: block;
+      }
+      .notes {
+        border-left: 3px solid var(--dot);
+        padding: 9px 14px;
+        background: var(--bg);
+        color: var(--fg);
+        font-size: 13px;
+        border-radius: 0 6px 6px 0;
+      }
+      .tabs {
+        margin: 15px 0 12px;
+        border-bottom: 1px solid var(--line);
+        gap: 20px;
+      }
+      .tabs button {
+        font-weight: 600;
+        color: var(--muted);
+        border: 0;
+        border-bottom: 2px solid transparent;
+        border-radius: 0;
+        padding: 9px 0;
+      }
+      .tabs button[aria-pressed='true'] {
+        color: var(--accent);
+        border-color: var(--accent);
+      }
+      details {
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        overflow: hidden;
+        margin: 10px 0;
+      }
+      summary {
+        padding: 10px 13px;
+        cursor: pointer;
+        background: #f7f9fa;
+        font:
+          600 13px/1.5 Consolas,
+          monospace;
+      }
+      summary span {
+        float: right;
+        font:
+          12px/1.6 'Segoe UI',
+          sans-serif;
+        color: var(--muted);
+      }
+      .code {
+        font:
+          13px/1.7 Consolas,
+          'SFMono-Regular',
+          monospace;
+        overflow: auto;
+        max-height: 410px;
+        border-top: 1px solid var(--line);
+        padding: 6px 0;
+      }
+      .line {
+        display: grid;
+        grid-template-columns: 36px 36px 22px 1fr;
+        white-space: pre-wrap;
+        padding-right: 8px;
+      }
+      .line i {
+        font-style: normal;
+        text-align: right;
+        color: #6c7b81;
+        user-select: none;
+        padding-right: 10px;
+        font-size: 12px;
+      }
+      .plus {
+        background: #e4f8ec;
+        color: #125939;
+      }
+      .minus {
+        background: #ffebe9;
+        color: #8e3035;
+      }
+      .empty {
+        padding: 25px 15px;
+        color: var(--muted);
+        text-align: center;
+      }
+      footer {
+        color: var(--muted);
+        font-size: 12px;
+        margin-top: 17px;
+      }
+      @media (max-width: 850px) {
+        .grid {
+          grid-template-columns: 1fr;
+        }
+        #list {
+          max-height: 260px;
+        }
+        .stat {
+          flex: 1 1 25%;
+          padding: 8px;
+        }
+        .stat b {
+          font-size: 17px;
+        }
+        #stats {
+          gap: 6px;
+        }
+        #detail {
+          padding: 15px;
+        }
+        #privacy {
+          display: none;
+        }
+        .wrap {
+          width: 94%;
+        }
+        .line {
+          grid-template-columns: 27px 27px 14px 1fr;
+        }
+        .tabs {
+          gap: 12px;
+        }
+        .tabs button {
+          font-size: 13px;
+        }
+        h2 {
+          font-size: 19px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <nav class="wrap">
+        <div class="brand">
+          <svg width="33" height="33" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+            <path d="M3 11 18 3l15 8-15 8z" fill="#79ecd2" />
+            <path
+              d="m3 18 15 8 15-8M3 25l15 8 15-8"
+              stroke="#79ecd2"
+              stroke-width="3"
+              stroke-linejoin="round"
+            /></svg
+          >SkillPortage
+        </div>
+        <div><span id="privacy"></span><button id="lang">中文</button></div>
+      </nav>
+    </header>
+    <main class="wrap">
+      <div class="flex">
+        <h1 id="title"></h1>
+        <span id="sample" hidden></span>
+      </div>
+      <p id="hint"></p>
+      <div id="stats"></div>
+      <div class="grid">
+        <section class="panel">
+          <div class="filters">
+            <input id="search" type="search" /><select id="target"></select>
+          </div>
+          <div id="list"></div>
+        </section>
+        <section class="panel" id="detail" aria-live="polite"></section>
+      </div>
+      <footer id="footer"></footer>
+    </main>
+    <script>
+      'use strict'
+      const { rows, sample, undo } = __PORTAGE_DATA__
+      const $ = (id) => document.getElementById(id)
+      let zh = navigator.language.startsWith('zh'),
+        status = 'all',
+        current = rows[0],
+        mode = current?.adapt?.length ? 'adapt' : 'diff'
+      const t = (en, cn) => (zh ? cn : en)
+      const labels = () => ({
+        all: t('All', '全部'),
+        create: t('Create', '新增'),
+        update: t('Update', '更新'),
+        same: t('In sync', '一致'),
+        conflict: t('Conflict', '冲突'),
+        blocked: t('Blocked', '已阻止'),
+        restore: t('Restore', '恢复'),
+        remove: t('Remove', '移除'),
+        add: t('Added', '新增'),
+        edit: t('Modified', '改动'),
+      })
+      function el(type, parent, text, cls) {
+        const e = document.createElement(type)
+        if (text !== undefined) e.textContent = text
+        if (cls) e.className = cls
+        parent.append(e)
+        return e
+      }
+      function button(parent, text, cls, active, action) {
+        const e = el('button', parent, text, cls)
+        e.setAttribute('aria-pressed', active)
+        e.onclick = action
+        return e
+      }
+      function render() {
+        document.documentElement.lang = zh ? 'zh-CN' : 'en'
+        $('lang').textContent = t('中文', 'English')
+        $('privacy').textContent = t('Offline review', '离线预览')
+        $('title').textContent = undo ? t('Review undo', '预览撤销') : t('Review sync', '同步预览')
+        $('sample').hidden = !sample
+        $('sample').textContent = t('DEMO', '示例')
+        const agents = new Set(rows.map((r) => r.target)),
+          count = new Set(rows.map((r) => r.name)).size
+        $('hint').textContent =
+          t(
+            count + ' skills across ' + agents.size + ' targets. ',
+            count + ' 个技能，' + agents.size + ' 个目标。',
+          ) +
+          (sample
+            ? t(
+                'Explore a simulated batch. Your folders are untouched.',
+                '模拟同步，不会读取或修改你的技能。',
+              )
+            : rows.some((r) => ['conflict', 'blocked'].includes(r.status))
+              ? t(
+                  'Batch paused. Resolve issues or narrow your selection.',
+                  '整批暂停。请先处理问题或缩小同步范围。',
+                )
+              : t(
+                  'Snapshot of the plan. Check the CLI for the final result.',
+                  '此报告是计划快照，执行结果以命令行为准。',
+                ))
+        $('footer').textContent = t(
+          'SkillPortage  /  Read-only snapshot  ·  This file can include skill contents. Share with care.',
+          'SkillPortage  /  只读快照  ·  文件可能包含技能内容，请谨慎分享。',
+        )
+        $('search').placeholder = t('Find a skill…', '搜索技能…')
+        $('search').setAttribute('aria-label', $('search').placeholder)
+        const target = $('target'),
+          selected = target.value
+        target.replaceChildren()
+        const all = t('All targets', '所有目标')
+        target.setAttribute('aria-label', all)
+        target.add(new Option(all, ''))
+        for (const id of agents) target.add(new Option(id, id))
+        target.value = selected
+        stats()
+        filter()
+      }
+      function stats() {
+        $('stats').replaceChildren()
+        for (const [key, label] of Object.entries(labels())) {
+          const n = key === 'all' ? rows.length : rows.filter((r) => r.status === key).length
+          if (!n) continue
+          const btn = button($('stats'), '', 'stat ' + key, status === key, () => {
+            status = key
+            stats()
+            filter()
+          })
+          const span = el('span', btn)
+          if (key !== 'all') el('i', span, '', 'dot')
+          span.append(label)
+          el('b', btn, n)
+        }
+      }
+      function choose(row) {
+        current = row
+        mode = row?.adapt?.length ? 'adapt' : 'diff'
+      }
+      function translate(note) {
+        if (!zh) return note
+        const rules = [
+          ['Manual only →', '仅手动调用 →'],
+          ['Omitted Claude field ·', '已移除 Claude 专属字段 ·'],
+          ['No verified manual-only mapping for ', '无法确认以下目标能保留仅手动调用的限制 · '],
+          ['Existing unmanaged skill', '目标已存在，且不受本工具管理'],
+          ['Destination changed or source switched', '目标已被修改或来源已切换'],
+          ['Destination edited after sync', '目标在同步后已被编辑'],
+          ['Added name from the directory', '已从文件夹补全技能名称'],
+          ['Kept extra fields ·', '保留附加字段 ·'],
+          [
+            'Check allowed-tools support and permissions',
+            '请确认目标支持 allowed-tools 并检查工具权限',
+          ],
+          ['Requirements ·', '运行要求 ·'],
+          ['Hooks or dynamic commands require manual review', '钩子或动态命令需要人工检查'],
+          ['Claude variables require a manual rewrite', '请先手动改写 Claude 专属变量'],
+          [
+            'Shared path · check activation in other agents',
+            '共享目录，其他 Agent 也可能发现此技能，请检查其调用策略',
+          ],
+        ]
+        for (const [a, b] of rules) if (note.startsWith(a)) return b + note.slice(a.length)
+        return note
+      }
+      function filter() {
+        const list = $('list')
+        list.replaceChildren()
+        const visible = rows.filter(
+          (r) =>
+            (status === 'all' || r.status === status) &&
+            (!$('target').value || r.target === $('target').value) &&
+            r.name.includes($('search').value.toLowerCase().trim()),
+        )
+        if (!visible.includes(current)) choose(visible[0])
+        if (!visible.length) el('p', list, t('No matching skills', '没有匹配的技能'), 'empty')
+        for (const r of visible) {
+          const b = button(list, '', 'row ' + r.status, current === r, () => {
+            choose(r)
+            filter()
+          })
+          const left = el('span', b)
+          el('strong', left, r.name)
+          el('small', left, r.from + '  →  ' + r.target)
+          el('span', b, labels()[r.status], 'pill')
+        }
+        detail()
+      }
+      function detail() {
+        const p = $('detail'),
+          r = current
+        p.replaceChildren()
+        if (!r) {
+          el('p', p, t('Try a different filter.', '请更改筛选条件。'), 'empty')
+          return
+        }
+        const head = el('div', p, undefined, 'flex ' + r.status)
+        el('h2', head, r.name)
+        el('span', head, labels()[r.status], 'pill')
+        el('p', p, r.source + '  →  ' + r.dest, 'path')
+        if (r.notes.length) {
+          const notes = el('div', p, undefined, 'notes ' + r.status)
+          for (const note of r.notes) el('div', notes, translate(note))
+        }
+        if (r.status === 'blocked') return
+        const tabs = el('div', p, undefined, 'tabs')
+        if (!undo)
+          button(
+            tabs,
+            t('Adaptation', '适配差异') + '  (' + (r.adapt?.length || 0) + ')',
+            '',
+            mode === 'adapt',
+            () => {
+              mode = 'adapt'
+              detail()
+            },
+          )
+        button(
+          tabs,
+          t('Destination', '目标文件') + '  (' + r.diff.length + ')',
+          '',
+          mode === 'diff',
+          () => {
+            mode = 'diff'
+            detail()
+          },
+        )
+        const files = r[mode] || []
+        if (!files.length) el('p', p, t('No adaptation needed.', '无需适配。'), 'empty')
+        for (const [i, f] of files.entries()) {
+          const box = el('details', p)
+          box.open = i < 3 && f.kind !== 'same'
+          const caption = el('summary', box)
+          el(
+            'span',
+            caption,
+            labels()[f.kind] + ' · ' + f.size + ' B' + (f.mode ? ' ' + f.mode : ''),
+          )
+          caption.append(f.file)
+          if (!f.lines) {
+            el('div', box, t('No inline diff.', '没有可显示的文本差异。'), 'empty')
+            continue
+          }
+          const code = el('div', box, undefined, 'code')
+          let left = 0,
+            right = 0
+          for (const [sign, txt] of f.lines) {
+            const line = el(
+              'div',
+              code,
+              undefined,
+              'line ' + (sign === '+' ? 'plus' : sign === '-' ? 'minus' : ''),
+            )
+            el('i', line, sign === '+' ? '' : ++left)
+            el('i', line, sign === '-' ? '' : ++right)
+            el('b', line, sign)
+            el('span', line, txt)
+          }
+        }
+      }
+      $('search').oninput = filter
+      $('target').onchange = filter
+      $('lang').onclick = () => {
+        zh = !zh
+        render()
+      }
+      render()
+    </script>
+  </body>
+</html>

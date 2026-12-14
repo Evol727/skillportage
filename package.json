@@ -1,0 +1,38 @@
+{
+  "name": "skillportage",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Preview, adapt and sync local agent skills with per-file diffs and undo.",
+  "license": "MIT",
+  "bundleDependencies": ["yaml", "diff"],
+  "author": "Evol727",
+  "repository": "github:Evol727/skillportage",
+  "bin": {
+    "skillportage": "bin/skillportage.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "files": [
+    "bin",
+    "src",
+    "README.zh-CN.md"
+  ],
+  "keywords": [
+    "agent-skills",
+    "codex",
+    "claude-code",
+    "cursor",
+    "skills",
+    "sync",
+    "cli"
+  ],
+  "scripts": {
+    "test": "node --test",
+    "demo": "node bin/skillportage.js demo"
+  },
+  "dependencies": {
+    "diff": "8.0.4",
+    "yaml": "2.9.1"
+  }
+}
