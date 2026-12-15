@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import { randomUUID } from 'node:crypto'
-import { guard, hash, readTree, stat, writeTree, contains } from './files.js'
+import { guard, hash, readSource, readTree, stat, writeTree, contains } from './files.js'
 
 export function stateDir() {
   return path.resolve(
@@ -48,7 +48,9 @@ export function undoPlan(state) {
 
 function assertCurrent(row) {
   if (hash(readTree(row.dest)) !== hash(row.before)) throw Error('Destination changed: ' + row.dest)
-  if (row.original && hash(readTree(row.source)) !== hash(row.original))
+  if (row.target === 'deepseek' && row.after && stat(row.dest + '.md'))
+    throw Error('Destination changed: ' + row.dest + '.md')
+  if (row.original && hash(readSource(row.source, row.flat)) !== hash(row.original))
     throw Error('Source changed: ' + row.source)
 }
 

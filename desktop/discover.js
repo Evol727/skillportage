@@ -2,8 +2,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { homedir } from 'node:os'
 import { parseDocument } from 'yaml'
-import { agents } from '../src/agents.js'
+import { agents, local, personalPaths } from '../src/agents.js'
 import { guard, inventory, stat } from '../src/files.js'
+import { bundledNames, harnessInstall } from './harness.js'
 
 // Configuration directories and PATH entries are evidence, not proof of an active process.
 // Never start an agent or parse credentials to detect it.
@@ -17,7 +18,7 @@ export const catalog = {
   hermes: ['Hermes', '.hermes', 'hermes', 'cn.org.hermesagent.desktop'],
   antigravity: ['Antigravity', '.gemini/antigravity', 'antigravity', 'Antigravity'],
   openclaw: ['OpenClaw', '.openclaw', 'openclaw', 'OpenClawTray'],
-  deepseek: ['DeepSeek', '.dsh', 'dsh', '@deepseek-ai/dsh-desktop'],
+  deepseek: ['DeepSeek Harness', '.dsh', 'dsh', '@deepseek-ai/dsh-desktop'],
   grok: ['Grok', '.grok', 'grok', 'Grok Bot'],
   windsurf: ['Windsurf', '.codeium/windsurf', 'windsurf', 'Windsurf'],
   codebuddy: ['CodeBuddy', '.codebuddy', 'codebuddy', 'CodeBuddy'],
@@ -31,13 +32,10 @@ export const catalog = {
   kilo: ['Kilo', '.kilo', 'kilo'],
 }
 const overrides = {
-  codex: 'CODEX_HOME',
   claude: 'CLAUDE_CONFIG_DIR',
   hermes: 'HERMES_HOME',
-  deepseek: 'DSH_HOME',
 }
 const exists = (dir) => !!dir && fs.existsSync(dir)
-const local = (dir) => dir && path.isAbsolute(dir) && !/^[/\\]{2}/.test(dir)
 const same = (a, b) => path.relative(a, b) === ''
 
 function subdirs(dir) {
@@ -48,8 +46,8 @@ function subdirs(dir) {
     .map((d) => path.join(dir, d.name))
 }
 
-function metadata(dir) {
-  const file = path.join(dir, 'SKILL.md')
+function metadata({ dir, flat }) {
+  const file = flat ? dir : path.join(dir, 'SKILL.md')
   const info = stat(file)
   if (!info?.isFile() || info.nlink !== 1 || info.size > 256 * 1024) return ''
   const md = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')
@@ -64,7 +62,8 @@ function metadata(dir) {
 export function discover(settings = {}, options = {}) {
   const home = options.home ?? homedir(),
     env = options.env ?? process.env
-  const bins = (env.PATH || '').split(path.delimiter).filter(local)
+  const paths = personalPaths(home, env)
+  const bins = (env.PATH || env.Path || '').split(path.delimiter).filter(local)
   const appRoots = [
     env.APPDATA,
     env.LOCALAPPDATA,
@@ -77,16 +76,18 @@ export function discover(settings = {}, options = {}) {
     warnings = []
   const custom = settings.paths || {}
   const keys = [...new Set([...Object.keys(catalog), ...Object.keys(custom)])]
-  const seenRoots = new Set()
   for (const id of keys) {
     const [label, dot, command, app] = catalog[id] || [id]
     const override = env[overrides[id]]
     let config = local(override) ? override : dot && path.join(home, dot)
+    if (id === 'codex') config = paths.codexHome
+    if (id === 'deepseek') config = paths.dshHome
     if (id === 'hermes' && !local(override) && local(env.LOCALAPPDATA)) {
       const alt = path.join(env.LOCALAPPDATA, 'hermes')
       if (!exists(path.join(config, 'skills')) && exists(alt)) config = alt
     }
     let original = agents[id] ? path.join(home, agents[id][0]) : custom[id]
+    if (id === 'codex') original = paths.codex
     if (['claude', 'hermes', 'deepseek'].includes(id)) original = path.join(config, 'skills')
     if (id === 'opencode' && local(env.XDG_CONFIG_HOME))
       original = path.join(env.XDG_CONFIG_HOME, 'opencode/skills')
@@ -94,6 +95,9 @@ export function discover(settings = {}, options = {}) {
       original = path.join(config, 'skills')
     const dir = custom[id] || original
     const signals = []
+    const executable =
+      id === 'deepseek' ? harnessInstall(env, appRoots, !options.env && !options.home) : undefined
+    if (executable) signals.push('installed')
     if (custom[id]) signals.push('manual')
     if (exists(config)) signals.push('config')
     if (app && appRoots.some((r) => exists(path.join(r, app)))) signals.push('app')
@@ -111,6 +115,7 @@ export function discover(settings = {}, options = {}) {
       dir,
       original,
       signals,
+      executable,
       custom: !!custom[id],
       preset: !!catalog[id],
       status: 'missing',
@@ -126,20 +131,18 @@ export function discover(settings = {}, options = {}) {
 
     function collect(root, kind) {
       try {
-        if (!guard(root)) return
-        const found = inventory(root)
+        if (entry.locations.some((l) => same(l.root, root))) return
+        if (kind !== 'embedded' && !guard(root)) return
+        const found = kind === 'embedded' ? bundledNames(root) : inventory(root, id)
+        if (kind === 'embedded' && !found.length) return
         if (kind === 'personal') entry.status = 'ready'
         entry.locations.push({ kind, root, count: found.length })
-        const key = process.platform === 'win32' ? root.toLowerCase() : root
-        // Shared personal roots still need a column for each client.
-        if (kind !== 'personal' && seenRoots.has(key)) return
-        seenRoots.add(key)
         const counts = new Map()
         for (const skill of found) counts.set(skill.name, (counts.get(skill.name) || 0) + 1)
         for (const item of found) {
           let description = ''
           try {
-            if (!item.error) description = metadata(item.dir)
+            if (!item.error) description = metadata(item)
           } catch {
             /* plan validates the full file */
           }
@@ -165,9 +168,14 @@ export function discover(settings = {}, options = {}) {
     }
     collect(dir, 'personal')
     if (id === 'codex') {
-      const old = path.join(config, 'skills')
-      if (!same(old, dir)) collect(old, 'legacy')
-      collect(path.join(old, '.system'), 'builtin')
+      collect(paths.native, 'legacy')
+      collect(paths.shared, 'shared')
+      collect(path.join(paths.native, '.system'), 'builtin')
+    }
+    if (id === 'deepseek') {
+      collect(paths.dshShared, 'shared')
+      if (local(env.DSH_BUNDLED_SKILL_DIR)) collect(env.DSH_BUNDLED_SKILL_DIR, 'builtin')
+      if (executable) collect(path.join(path.dirname(executable), 'resources/app.asar'), 'embedded')
     }
     if (id === 'cursor') collect(path.join(config, 'skills-cursor'), 'builtin')
     if (id === 'antigravity' && !same(dir, path.join(config, 'skills')))
@@ -189,8 +197,18 @@ export function discover(settings = {}, options = {}) {
     }
   }
   for (const a of result) {
-    if (a.status === 'missing' && a.custom) a.status = 'planned'
-    a.shared = result.filter((b) => b !== a && same(b.dir, a.dir)).map((b) => b.label)
+    const known = a.signals.includes('config') && (a.signals.length > 1 || a.extra > 0)
+    if (a.status === 'missing' && (a.custom || known || ['deepseek', 'codex'].includes(a.id)))
+      a.status = 'planned'
+    a.shared = result
+      .filter(
+        (b) =>
+          b !== a &&
+          (same(b.dir, a.dir) ||
+            (b.id === 'deepseek' && same(paths.dshShared, a.dir)) ||
+            b.locations.some((l) => l.kind === 'shared' && same(l.root, a.dir))),
+      )
+      .map((b) => b.label)
   }
   return { agents: result, available, skills, warnings }
 }

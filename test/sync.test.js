@@ -51,6 +51,72 @@ function sandbox(t) {
   return { root, dirs, file, put, run, batch, commit, undo }
 }
 
+test('personal paths follow CODEX_HOME and DSH_HOME without changing project presets', (t) => {
+  const { root } = sandbox(t)
+  const env = { CODEX_HOME: path.join(root, 'code'), DSH_HOME: path.join(root, 'harness') }
+  const native = path.join(env.CODEX_HOME, 'skills')
+  fs.mkdirSync(native, { recursive: true })
+  const personal = directories(null, [], root, env)
+  assert.equal(personal.get('codex'), native)
+  assert.equal(personal.get('deepseek'), path.join(env.DSH_HOME, 'skills'))
+  assert.equal(directories(root, [], root, env).get('codex'), path.join(root, '.agents/skills'))
+  fs.mkdirSync(path.join(root, '.agents/skills'), { recursive: true })
+  assert.equal(directories(null, [], root, env).get('codex'), path.join(root, '.agents/skills'))
+  assert.equal(
+    directories(null, ['codex=~/manual'], root, env).get('codex'),
+    path.join(root, 'manual'),
+  )
+})
+test('Harness single-file skills round-trip manual invocation and reject stale input', (t) => {
+  const { root, dirs, put, run, file } = sandbox(t)
+  const single = path.join(dirs.get('deepseek'), 'audit.md')
+  put('deepseek', md(), 'SKILL.md', 'ignored/nested')
+  fs.writeFileSync(single, md(manual))
+  const scan = JSON.parse(run('scan', '--project', root, '--json').stdout)
+  assert.deepEqual(scan.find((s) => s.agent === 'deepseek').skills, ['audit'])
+  const fromHarness = () => plan(dirs, 'deepseek', ['codex'], [])
+  const stale = fromHarness()
+  fs.writeFileSync(single, md(manual, 'Updated'))
+  assert.throws(() => apply(stale, history()), /Source changed/)
+  apply(fromHarness(), history())
+  assert.match(
+    fs.readFileSync(file('codex', 'agents/openai.yaml'), 'utf8'),
+    /allow_implicit_invocation: false/,
+  )
+  const dest = new Map(dirs).set('deepseek', path.join(root, 'fresh'))
+  const back = plan(dest, 'codex', ['deepseek'], [])
+  assert.match(back[0].after.get('SKILL.md').data.toString(), /disable-model-invocation: true/)
+  assert.equal(plan(dirs, 'codex', ['deepseek'], [])[0].status, 'conflict')
+  fs.mkdirSync(dest.get('deepseek'))
+  fs.writeFileSync(path.join(dest.get('deepseek'), 'audit.md'), 'new file')
+  assert.throws(() => apply(back, history()), /Destination changed/)
+})
+test('Harness invocation flags stay restricted across formats', (t) => {
+  const { dirs, put } = sandbox(t)
+  const exportTo = (target) => plan(dirs, 'deepseek', [target], [])[0]
+  put('deepseek', md('disable-model-invocation: "YES"\n'))
+  assert.match(
+    exportTo('codex').after.get('agents/openai.yaml').data.toString(),
+    /allow_implicit_invocation: false/,
+  )
+  assert.equal(exportTo('gemini').status, 'blocked')
+  put('deepseek', md('user-invocable: off\n'))
+  assert.equal(exportTo('codex').status, 'blocked')
+  assert.match(exportTo('claude').after.get('SKILL.md').data.toString(), /user-invocable: false/)
+  put('deepseek', md('user-invocable: [yes]\n'))
+  assert.equal(exportTo('claude').status, 'blocked')
+})
+test('DeepSeek duplicate files, links and system targets cannot be synced', (t) => {
+  const { dirs, put } = sandbox(t)
+  const source = put('deepseek', md())
+  const single = path.join(dirs.get('deepseek'), 'audit.md')
+  fs.writeFileSync(single, md())
+  assert.ok(plan(dirs, 'deepseek', ['cursor'], []).every((r) => r.status === 'blocked'))
+  fs.linkSync(source, path.join(dirs.get('deepseek'), 'linked.md'))
+  assert.match(plan(dirs, 'deepseek', ['codex'], ['linked'])[0].notes[0], /hard-linked/)
+  dirs.set('codex', path.join(dirs.get('codex-legacy'), '.system'))
+  assert.equal(plan(dirs, 'claude', ['codex'], [])[0].status, 'blocked')
+})
 test('every preset accepts a portable skill in an isolated directory', (t) => {
   const { dirs, root } = sandbox(t)
   const source = path.join(root, 'isolated')

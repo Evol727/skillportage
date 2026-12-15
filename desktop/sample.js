@@ -8,6 +8,7 @@ export function populate(home) {
     '.cursor/skills',
     '.agents/skills',
     '.codex',
+    '.dsh/skills',
     '.gemini/skills',
     '.config/opencode/skills',
     '.hermes/skills',
@@ -42,6 +43,10 @@ export function populate(home) {
   )
   put('.cursor/skills-cursor', 'code-review', 'Review a change for regressions.')
   put('.agents/skills', 'data-report', 'Summarize a dataset and its limitations.')
+  fs.writeFileSync(
+    path.join(home, '.dsh/skills/check-links.md'),
+    '---\nname: check-links\ndescription: Review documentation links.\n---\nList broken references.\n',
+  )
   put('.gemini/skills', 'design-check', 'Review spacing, contrast and hierarchy.')
   put('.claude/skills', 'doc-writer', 'Write an onboarding guide.')
   put('.codex/plugins/cache/demo/docs/1/skills', 'markdown', 'Prepare a Markdown table.')

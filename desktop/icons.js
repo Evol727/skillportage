@@ -47,6 +47,6 @@ export function badge(a) {
   box.className = 'badge ' + a.id
   if (['codex', 'cursor', 'claude', 'gemini', 'copilot', 'antigravity'].includes(a.id))
     box.append(icon(a.id))
-  else box.textContent = a.label.slice(0, 2).toUpperCase()
+  else box.textContent = a.id === 'deepseek' ? 'DS' : a.label.slice(0, 2).toUpperCase()
   return box
 }

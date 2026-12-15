@@ -116,6 +116,7 @@ else {
           if (!['scan', 'configure', 'prepare', 'commit'].includes(action))
             throw Error('Unsupported command')
           const value = await request(action, payload)
+          if (['scan', 'configure'].includes(action)) value.appVersion = app.getVersion()
           if (example && action === 'scan') value.example = example
           return { value }
         } catch (e) {

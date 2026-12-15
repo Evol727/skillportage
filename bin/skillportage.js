@@ -75,7 +75,7 @@ function main() {
       const entry = { agent, root }
       if (command === 'scan') {
         try {
-          entry.skills = inventory(root).map((s) => s.name)
+          entry.skills = inventory(root, agent).map((s) => s.name)
           if (!entry.skills.length) continue
         } catch (err) {
           entry.error = err.message

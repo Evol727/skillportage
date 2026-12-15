@@ -1,7 +1,7 @@
 import { parseDocument, stringify } from 'yaml'
 
 const codex = (id) => ['codex', 'codex-legacy'].includes(id)
-const slash = (id) => ['claude', 'cursor'].includes(id)
+const slash = (id) => ['claude', 'cursor', 'deepseek'].includes(id)
 const standard = new Set([
   'name',
   'description',
@@ -59,7 +59,20 @@ export function adapt(files, name, from, to, notes) {
     throw Error('metadata must be a mapping')
   if (Object.hasOwn(meta, 'hooks') || /!\x60|^\s*!\s*(?:\[.*\]\()?\$\(/m.test(body))
     throw Error('Hooks or dynamic commands require manual review')
-  if (meta['user-invocable'] === false && to !== 'claude')
+  if (from === 'deepseek') {
+    for (const key of ['disable-model-invocation', 'user-invocable']) {
+      const flag = meta[key]
+      if (flag === undefined || typeof flag === 'boolean') continue
+      if (
+        !['string', 'number'].includes(typeof flag) ||
+        !/^(true|false|yes|no|on|off|1|0)$/i.test(flag)
+      )
+        throw Error('Invalid invocation policy')
+      meta[key] = /^(true|yes|on|1)$/i.test(flag)
+      changed = true
+    }
+  }
+  if (meta['user-invocable'] === false && !['claude', 'deepseek'].includes(to))
     throw Error('Hidden command cannot be preserved on this target')
   if (Object.hasOwn(meta, 'paths') && to !== 'claude')
     throw Error('Path-scoped activation needs manual review')

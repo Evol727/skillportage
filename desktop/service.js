@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import { randomUUID } from 'node:crypto'
-import { guard, contains, stat } from '../src/files.js'
+import { guard, contains, stat, checkTarget } from '../src/files.js'
 import { plan, summary } from '../src/plan.js'
 import { history, apply, stateDir, undoPlan } from '../src/history.js'
 import { discover } from './discover.js'
@@ -73,6 +73,7 @@ export function service(options = {}) {
       if (!path.isAbsolute(root) || /^[/\\]{2}/.test(root))
         throw Error('Select an absolute local directory')
       root = path.resolve(root)
+      checkTarget(root)
       if (options.restrictToHome && !contains(home, root))
         throw Error('Demo folders must stay inside the demo profile')
       if (contains(root, home) || overlap(root, stateDir()) || root === path.parse(root).root)
@@ -87,9 +88,11 @@ export function service(options = {}) {
       for (const a of snapshot.agents) {
         if (a.id !== id && overlap(root, a.dir) && !same(root, a.dir))
           throw Error('Overlapping agent directory: ' + a.label)
-        for (const l of a.locations)
-          if (['builtin', 'plugin'].includes(l.kind) && overlap(l.root, root))
+        for (const l of a.locations) {
+          if (a.id === 'codex' && l.kind === 'builtin' && same(path.dirname(l.root), root)) continue
+          if (['builtin', 'plugin', 'embedded'].includes(l.kind) && overlap(l.root, root))
             throw Error('Built-in and plugin folders are read-only')
+        }
       }
       prefs.paths[id] = root
     }
@@ -131,6 +134,8 @@ export function service(options = {}) {
             row.notes.push('Bundled skill · check plugin tools and runtime dependencies')
         }
         for (const row of planned) {
+          if (t.status === 'planned') row.notes.push('Create skills folder on confirmation')
+          if (t.shared.length) row.notes.push('Also visible to · ' + t.shared.join(', '))
           const selected = snapshot.skills.find(
             (f) => f.root === s.root && f.name === row.name && f.agent === s.agent,
           )
@@ -139,13 +144,14 @@ export function service(options = {}) {
             snapshot.skills.some(
               (f) =>
                 f.agent === t.id &&
-                f.kind === 'personal' &&
+                ['personal', 'shared', 'legacy'].includes(f.kind) &&
                 f.name === row.name &&
                 !same(f.dir, row.dest),
             )
           ) {
             row.status = 'conflict'
-            row.notes.unshift('Same name in a different category')
+            if (!row.notes.includes('Same name in a DeepSeek Markdown file'))
+              row.notes.unshift('Same name in another skill location')
           }
         }
         rows.push(...planned)

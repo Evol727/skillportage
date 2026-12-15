@@ -20,6 +20,11 @@ export function contains(root, dir) {
   return rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel)
 }
 
+export function checkTarget(root) {
+  if (/(?:^|[\\/])(?:\.system|plugins[\\/]cache|[^\\/]+\.asar)(?:[\\/]|$)/i.test(root))
+    throw Error('Built-in and plugin folders are read-only')
+}
+
 export function checkName(name) {
   if (
     name.length > 64 ||
@@ -29,8 +34,9 @@ export function checkName(name) {
     throw Error('Use a portable lower-case skill name, up to 64 characters')
 }
 
-export function inventory(root) {
+export function inventory(root, agent) {
   if (!guard(root)) return []
+  const harness = agent === 'deepseek'
   const names = []
   function walk(dir, depth) {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -44,12 +50,29 @@ export function inventory(root) {
         })
       } else if (entry.isDirectory()) {
         if (stat(path.join(sub, 'SKILL.md'))) names.push({ name: entry.name, dir: sub })
-        else if (depth < 2) walk(sub, depth + 1)
+        else if (!harness && depth < 2) walk(sub, depth + 1)
+      } else if (harness && entry.isFile() && entry.name.endsWith('.md')) {
+        const info = stat(sub)
+        names.push({
+          name: entry.name.slice(0, -3),
+          dir: sub,
+          flat: true,
+          error: info?.nlink === 1 ? '' : 'Non-regular or hard-linked file: ' + entry.name,
+        })
       }
     }
   }
   walk(root, 0)
   return names.sort((a, b) => a.name.localeCompare(b.name))
+}
+
+export function readSource(source, flat) {
+  if (!flat) return readTree(source)
+  guard(path.dirname(source))
+  const info = stat(source)
+  if (!info?.isFile() || info.nlink !== 1) throw Error('Source changed: ' + source)
+  if (info.size > 32 * 1024 ** 2) throw Error('Skill exceeds 32 MiB')
+  return new Map([['SKILL.md', { data: fs.readFileSync(source), exec: false }]])
 }
 
 export function readTree(dir) {

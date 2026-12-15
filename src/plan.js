@@ -1,7 +1,16 @@
 import path from 'node:path'
 import { diffLines } from 'diff'
 import { adapt } from './adapt.js'
-import { hash, inventory, readTree, checkName, contains } from './files.js'
+import {
+  hash,
+  inventory,
+  readSource,
+  readTree,
+  checkName,
+  checkTarget,
+  contains,
+  stat,
+} from './files.js'
 
 export function select(dirs, from, to) {
   const ids = [from, ...new Set(to)]
@@ -22,7 +31,7 @@ export function select(dirs, from, to) {
 
 export function plan(dirs, from, to, only, managed = {}) {
   const targets = select(dirs, from, to)
-  const all = inventory(dirs.get(from))
+  const all = inventory(dirs.get(from), from)
   const selected = only.length ? all.filter((s) => only.includes(s.name)) : all
   for (const name of only)
     if (!selected.some((s) => s.name === name)) throw Error('Skill not found: ' + name)
@@ -37,20 +46,29 @@ export function plan(dirs, from, to, only, managed = {}) {
       try {
         if (skill.error) throw Error(skill.error)
         checkName(name)
+        checkTarget(dirs.get(target))
         if (selected.filter((s) => s.name === name).length > 1)
           throw Error('Duplicate name in source categories')
-        row.original = readTree(dir)
+        row.flat = skill.flat
+        row.original = readSource(dir, skill.flat)
+        if (skill.flat) row.notes.push('Single Markdown file → SKILL.md')
         row.after = adapt(row.original, name, from, target, row.notes)
         if (
           [...dirs].some(
-            ([id, root]) => id !== target && path.relative(root, dirs.get(target)) === '',
+            ([id, root]) =>
+              id !== target &&
+              ![target, id].every((k) => ['codex', 'codex-legacy'].includes(k)) &&
+              path.relative(root, dirs.get(target)) === '',
           )
         )
           row.notes.push('Shared path · check activation in other agents')
         row.before = readTree(dest)
         const current = hash(row.before)
         const previous = Object.hasOwn(managed, dest) && managed[dest]
-        if (current === hash(row.after)) row.status = 'same'
+        if (target === 'deepseek' && stat(dest + '.md')) {
+          row.status = 'conflict'
+          row.notes.unshift('Same name in a DeepSeek Markdown file')
+        } else if (current === hash(row.after)) row.status = 'same'
         else if (!row.before && !previous) row.status = 'create'
         else if (previous && current === previous.hash && dir === previous.source)
           row.status = 'update'

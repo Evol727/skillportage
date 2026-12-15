@@ -193,3 +193,122 @@ test('a plugin skill can be previewed with a runtime warning', (t) => {
   assert.equal(p.canApply, true)
   assert.match(p.rows[0].notes.join(' '), /dependencies/)
 })
+
+test('Codex detects a system-only skills folder, protects it and accepts its parent', (t) => {
+  const { home, api, get } = workspace(t, false)
+  const native = join(home, '.codex/skills')
+  const system = join(native, '.system')
+  mkdirSync(join(system, 'review'), { recursive: true })
+  writeFileSync(join(system, 'review/SKILL.md'), '---\nname: review\ndescription: test\n---\n')
+  const scan = api.scan()
+  const codex = get(scan, 'codex')
+  assert.equal(codex.dir, native)
+  assert.equal(codex.status, 'ready')
+  assert.equal(codex.count, 0)
+  assert.equal(codex.extra, 1)
+  assert.equal(scan.skills[0].kind, 'builtin')
+  for (const dir of [system, join(system, 'another'), join(home, '.codex/plugins/cache/other')])
+    assert.throws(() => api.configure({ version: scan.version, id: 'codex', dir }), /read-only/)
+  mkdirSync(join(home, '.agents/skills'), { recursive: true })
+  const next = api.scan()
+  assert.equal(get(next, 'codex').dir, join(home, '.agents/skills'))
+  const custom = api.configure({ version: next.version, id: 'codex', dir: native })
+  assert.equal(get(custom, 'codex').dir, native)
+  assert.equal(custom.skills.length, 1)
+})
+test('DeepSeek Harness is recognized off PATH and the missing folder waits for confirmation', (t) => {
+  const { home, get, route } = workspace(t, false)
+  const apps = join(home, 'apps')
+  const install = join(apps, 'DeepSeek Harness')
+  mkdirSync(join(install, 'resources'), { recursive: true })
+  const exe = join(install, 'DeepSeek Harness.exe')
+  writeFileSync(exe, 'never run')
+  const folder = (key, child) => ({ files: { [key]: child } })
+  const manifest = [
+    'dsh',
+    'node_modules',
+    '@deepseek-ai',
+    'test-package',
+    'skills',
+    'example',
+    'SKILL.md',
+  ].reduceRight((tree, key) => folder(key, tree), { size: 1 })
+  const json = Buffer.from(JSON.stringify(manifest))
+  const header = Buffer.alloc(16)
+  header.writeUInt32LE(json.length, 12)
+  writeFileSync(join(install, 'resources/app.asar'), Buffer.concat([header, json]))
+  const native = join(home, 'codex-home/skills/check')
+  mkdirSync(native, { recursive: true })
+  writeFileSync(join(native, 'SKILL.md'), '---\nname: check\ndescription: Check\n---\n')
+  const env = {
+    ProgramFiles: apps,
+    CODEX_HOME: join(home, 'codex-home'),
+    DSH_HOME: join(home, 'harness'),
+  }
+  const api = service({ home, env })
+  const scan = api.scan()
+  const harness = get(scan, 'deepseek')
+  assert.equal(harness.label, 'DeepSeek Harness')
+  assert.equal(harness.executable, exe)
+  assert.equal(harness.status, 'planned')
+  assert.equal(harness.dir, join(env.DSH_HOME, 'skills'))
+  assert.equal(harness.extra, 1)
+  assert.equal(scan.skills.find((s) => s.name === 'example').kind, 'embedded')
+  assert.throws(
+    () =>
+      api.prepare({ version: scan.version, routes: [route(scan, 'example', 'deepseek', 'codex')] }),
+    /selected skill/,
+  )
+  const plan = api.prepare({
+    version: scan.version,
+    routes: [route(scan, 'check', 'codex', 'deepseek')],
+  })
+  assert.match(plan.rows[0].notes.join(' '), /confirmation/)
+  assert.ok(!existsSync(harness.dir))
+  api.commit(plan)
+  const target = join(harness.dir, 'check/SKILL.md')
+  assert.ok(existsSync(target))
+  const next = api.scan()
+  assert.equal(get(next, 'deepseek').status, 'ready')
+  api.commit(api.prepare({ version: next.version, undo: true }))
+  assert.ok(!existsSync(target))
+})
+test('shared Harness roots show up for both agents without permitting duplicate writes', (t) => {
+  const { api, home, get, route } = workspace(t)
+  const scan = api.scan()
+  assert.deepEqual(get(scan, 'codex').shared, ['DeepSeek Harness'])
+  assert.equal(
+    scan.skills.find((s) => s.agent === 'deepseek' && s.name === 'data-report').kind,
+    'shared',
+  )
+  assert.throws(
+    () =>
+      api.prepare({
+        version: scan.version,
+        routes: [route(scan, 'data-report', 'deepseek', 'codex')],
+      }),
+    /share a directory/,
+  )
+  const p = api.prepare({
+    version: scan.version,
+    routes: [route(scan, 'data-report', 'codex', 'deepseek')],
+  })
+  assert.equal(p.canApply, false)
+  const root = join(home, 'other/skills')
+  mkdirSync(root, { recursive: true })
+  writeFileSync(join(root, 'only-here.md'), '---\nname: only-here\ndescription: Other\n---\n')
+  const changed = discover({}, { home, env: { DSH_AGENTS_HOME: join(home, 'other') } })
+  assert.equal(get(changed, 'codex').shared.length, 0)
+  assert.equal(changed.skills.find((s) => s.name === 'only-here').kind, 'shared')
+})
+test('two independent traces allow planning while a single uncertain trace still prompts', (t) => {
+  const { home, get } = workspace(t, false)
+  const apps = join(home, 'apps')
+  mkdirSync(join(apps, 'Cursor'), { recursive: true })
+  mkdirSync(join(home, '.cursor'))
+  mkdirSync(join(home, '.gemini'))
+  const scan = discover({}, { home, env: { APPDATA: apps } })
+  assert.equal(get(scan, 'cursor').status, 'planned')
+  assert.equal(get(scan, 'gemini').status, 'missing')
+  assert.ok(!existsSync(join(home, '.cursor/skills')))
+})

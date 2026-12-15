@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.1 · 2026-12-15
+
+- Detect existing Codex home skills, including system-only installations, and list built-ins and plugin caches separately.
+- Locate DeepSeek Harness on Windows, list embedded resources for inspection and recognize personal and shared skills.
+- Import single-file Harness skills and preserve manual invocation rules. Stop on duplicate names or stale previews.
+- Show planned folders before installation and reserve manual prompts for uncertain or unreadable paths.
+
 ## 0.2.0 · 2026-12-14
 
 - Launch a Windows x64 desktop app with a Chinese and English skill matrix.

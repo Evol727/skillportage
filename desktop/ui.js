@@ -40,6 +40,9 @@ const word = (k) =>
     legacy: t('旧目录', 'Legacy'),
     plugin: t('插件缓存', 'Plugin cache'),
     builtin: t('内置', 'Built-in'),
+    embedded: t('内置 · 仅查看', 'Embedded · View only'),
+    installed: t('已找到程序', 'Installed'),
+    shared: t('共享目录', 'Shared'),
     missing: t('未找到目录', 'Not found'),
     error: t('无法读取', 'Unreadable'),
     planned: t('待创建', 'Planned'),
@@ -67,7 +70,15 @@ const messages = [
   ],
   ['Existing unmanaged skill', '已有同名技能，不会覆盖。'],
   ['Destination changed or source switched', '目标已修改或来源已改变。'],
-  ['Same name in a different category', '另一个分类中存在同名技能。'],
+  ['Same name in another skill location', '其他技能目录中存在同名技能。'],
+  ['Same name in a DeepSeek Markdown file', 'DeepSeek Harness 已有同名 Markdown 技能。'],
+  ['Single Markdown file → SKILL.md', '将单文件技能转换为目录内的 SKILL.md。'],
+  [
+    'Embedded in DeepSeek Harness · view only',
+    '随 DeepSeek Harness 打包的资源，仅供查看，无法单独同步。',
+  ],
+  ['Create skills folder on confirmation', '确认安装后才会创建技能目录。'],
+  ['Also visible to · ', '此目录也会被以下应用读取 · '],
   ['Destination edited after sync', '同步后目标被修改。'],
   ['Manual only →', '仅手动调用 →'],
   ['Omitted Claude field ·', '已移除专属字段 ·'],
@@ -285,7 +296,7 @@ function render() {
   nav(low, t('撤销上次同步', 'Undo last sync'), 'undo', false, () => review(true)).disabled =
     !data.head
   const pref = div(low, 'row')
-  span(pref, 'grow muted', 'v0.2.0')
+  span(pref, 'grow muted', 'v' + data.appVersion)
   btn(
     pref,
     'mini',
@@ -386,6 +397,8 @@ function missingDialog(key) {
     const info = div(row, 'grow')
     el(info, 'h3', '', a.label)
     div(info, 'pathline', a.dir)
+    if (a.status === 'planned') div(info, 'muted', local('Create skills folder on confirmation'))
+    if (a.executable) div(info, 'pathline', t('程序 · ', 'App · ') + a.executable)
     btn(row, '', null, t('指定目录', 'Set folder'), () => edit(a))
   }
   if (key) {
@@ -554,7 +567,10 @@ function grid() {
     tools,
     [
       ['', t('全部类型', 'All types')],
-      ...['personal', 'builtin', 'plugin', 'legacy', 'managed'].map((k) => [k, word(k)]),
+      ...['personal', 'shared', 'builtin', 'embedded', 'plugin', 'legacy', 'managed'].map((k) => [
+        k,
+        word(k),
+      ]),
     ],
     filter,
     (v) => {
@@ -639,7 +655,9 @@ function groups() {
     const s =
       variants.find((s) => s.key === queued?.source) ||
       variants.find((s) => s.key === preferred.get(name)) ||
-      variants.find((s) => s.kind === 'personal' && !s.managed) ||
+      variants.find((s) => s.kind === 'personal' && !s.error && !s.managed) ||
+      variants.find((s) => !s.error && !s.managed) ||
+      variants.find((s) => !s.error) ||
       variants.find((s) => !s.managed) ||
       variants[0]
     entries.push({ name, all, s, variants, locked: queued && queued.source !== s.key })
@@ -652,9 +670,11 @@ function location(row, a) {
   const existing = row.all.find((s) => s.agent === a.id && s.kind === 'personal')
   if (a.id === row.s.agent) return 'source'
   if (existing && !existing.managed) return 'installed'
+  if (row.all.some((s) => s.agent === a.id && ['shared', 'legacy'].includes(s.kind)))
+    return 'shared'
   if (row.locked || row.s.error) return 'disabled'
   if (unavailable(a)) return 'missing'
-  if (agent(row.s.agent).shared.includes(a.label) && row.s.kind === 'personal') return 'shared'
+  if (row.s.root === a.dir) return 'shared'
   return existing ? 'managed' : 'new'
 }
 function table(keep = false) {
@@ -702,6 +722,8 @@ function table(keep = false) {
       },
       a.label +
         ' · ' +
+        word(a.status) +
+        ' · ' +
         (unavailable(a)
           ? t('指定目录', 'Set folder')
           : t('批量切换当前筛选结果', 'Toggle visible rows')) +
@@ -709,7 +731,7 @@ function table(keep = false) {
         a.dir,
     )
     b.append(badge(a))
-    span(b, 'truncate', a.label)
+    span(b, a.id === 'deepseek' ? 'harness-name' : 'truncate', a.label)
   }
   const tbody = el(tbl, 'tbody')
   for (const row of entries) {
@@ -749,7 +771,7 @@ function table(keep = false) {
       span(meta, 'truncate', agent(s.agent).label)
       span(meta, 'pill', word(s.managed ? 'managed' : s.kind))
     }
-    if (s.error || row.locked)
+    if ((s.error && s.kind !== 'embedded') || row.locked)
       span(
         meta,
         'pill warn',
@@ -764,7 +786,7 @@ function table(keep = false) {
         source: t('来源', 'Source'),
         installed: t('已有个人副本，查看详情', 'Personal copy exists'),
         missing: t('指定目录', 'Set folder'),
-        shared: t('共享同一目录', 'Shared folder'),
+        shared: t('在共享或其他目录中已有此技能', 'Already in a shared or secondary folder'),
         disabled: t('请检查来源', 'Check source'),
         managed: t('检查更新', 'Check for updates'),
         new: t('选择安装', 'Select install'),

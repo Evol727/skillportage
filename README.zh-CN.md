@@ -2,17 +2,17 @@
 
 **把技能同步给不同的 AI 助手，先看清哪些内容会被改写。**
 
-[English](README.md) · [下载交互式演示](https://github.com/Evol727/skillportage/releases/download/v0.2.0/SkillPortage-Demo.html) · [版本发布](https://github.com/Evol727/skillportage/releases) · [反馈适配问题](https://github.com/Evol727/skillportage/issues/new?template=compatibility.md)
+[English](README.md) · [下载交互式演示](https://github.com/Evol727/skillportage/releases/download/v0.2.1/SkillPortage-Demo.html) · [版本发布](https://github.com/Evol727/skillportage/releases) · [反馈适配问题](https://github.com/Evol727/skillportage/issues/new?template=compatibility.md)
 
-**[下载 Windows x64 免安装版](https://github.com/Evol727/skillportage/releases/download/v0.2.0/SkillPortage-Windows-x64.zip)** · [校验文件](https://github.com/Evol727/skillportage/releases/download/v0.2.0/SHA256SUMS.txt)
+**[下载 Windows x64 免安装版](https://github.com/Evol727/skillportage/releases/download/v0.2.1/SkillPortage-Windows-x64.zip)** · [校验文件](https://github.com/Evol727/skillportage/releases/download/v0.2.1/SHA256SUMS.txt)
 
 ![示例环境中的技能矩阵，有五项同步任务等待预览](docs/desktop-zh.png)
 
 ## Windows 桌面版
 
-完整解压 ZIP，双击 `SkillPortage.exe`。无需另装 Node.js。该版本未签名，请从项目发布页下载并核对 SHA-256。图中使用模拟数据。
+完整解压 ZIP，打开 **SkillPortage** 文件夹，双击 **SkillPortage.exe**。请保留同目录下的运行文件，无需另装 Node.js。该版本未签名，请从项目发布页下载并核对 SHA-256。图中使用模拟数据。
 
-1. **确认目录。** 启动时检查常见配置目录、应用数据和命令行程序的位置，不会执行 Agent。找不到的个人技能目录会集中弹窗提示。点「指定目录」浏览文件夹，或直接保存建议路径，首次确认同步时再创建。如果整个应用没被识别，点「添加 Agent」选择预设或自定义技能库。
+1. **确认目录。** 启动时检查常见配置目录、应用数据和命令行程序的位置，不会执行 Agent。「待创建」表示已经定位默认目录，首次确认安装时才会创建。路径不确定或无法读取时，点弹窗中的「指定目录」手动选择。未识别的应用可以通过「添加 Agent」选择预设或自定义技能库。
 2. **勾选技能。** 每行代表一个技能，每列代表一个目标。点技能名查看各份副本，同名时可切换来源。可以逐格勾选或点列头批量选择筛选结果，也可以隐藏不用的列。
 3. **预览并安装。** 支持把多个来源的技能一次分配给不同目标。展开「适配变化」和「目标文件」核对实际差异。清除冲突项后，点击「确认安装」才会写入。
 4. **撤销。** 左下角可预览并撤销最近一批同步。本地有手动修改时停止。取消勾选只会移出待同步清单。
@@ -25,16 +25,16 @@
 
 ## 快速体验
 
-下载 [HTML 演示](https://github.com/Evol727/skillportage/releases/download/v0.2.0/SkillPortage-Demo.html)，双击用浏览器打开即可。切换「冲突」检查可能被覆盖的内容，切换「已阻止」了解无法转换的原因。示例只含模拟数据。
+下载 [HTML 演示](https://github.com/Evol727/skillportage/releases/download/v0.2.1/SkillPortage-Demo.html)，双击用浏览器打开即可。切换「冲突」检查可能被覆盖的内容，切换「已阻止」了解无法转换的原因。示例只含模拟数据。
 
 命令行需要 Node.js 22 或更高版本及 npm。发布包已包含运行依赖。
 
 ```sh
-npm install -g https://github.com/Evol727/skillportage/releases/download/v0.2.0/skillportage-0.2.0.tgz
+npm install -g https://github.com/Evol727/skillportage/releases/download/v0.2.1/skillportage-0.2.1.tgz
 skillportage demo
 ```
 
-打开当前目录生成的 `skillportage-demo.html`。也可以先下载压缩包，再执行 `npm install -g --offline ./skillportage-0.2.0.tgz`。
+打开当前目录生成的 `skillportage-demo.html`。也可以先下载压缩包，再执行 `npm install -g --offline ./skillportage-0.2.1.tgz`。
 
 ### 从自己的技能开始
 
@@ -64,11 +64,14 @@ skillportage undo --apply
 
 ## 兼容范围
 
-共 22 个命令行路径预设，覆盖 21 类 Agent。Claude Code、Codex 和 Cursor 之间提供手动调用策略转换。Codex 默认使用 `.agents/skills`，旧目录 `.codex/skills` 可用 `codex-legacy` 读取。多个 Agent 可能发现同一个共享目录，调用限制只对识别对应字段的客户端有效。
+共 22 个命令行路径预设，覆盖 21 类 Agent。Claude Code、Codex、Cursor 和 DeepSeek Harness 之间提供手动调用策略转换。多个 Agent 可能发现同一个共享目录，调用限制只对识别对应字段的客户端有效。
 
-其余预设提供技能目录复制和通用校验，包括 Gemini CLI、GitHub Copilot、OpenCode、Hermes、Antigravity、Windsurf、OpenClaw、Kiro、Qwen、Trae、Qoder、Roo、Cline、Continue、Kilo、DeepSeek、CodeBuddy 和 Grok。预设通过模拟目录测试，未逐一启动所有客户端验证。
+其余预设提供技能目录复制和通用校验，包括 Gemini CLI、GitHub Copilot、OpenCode、Hermes、Antigravity、Windsurf、OpenClaw、Kiro、Qwen、Trae、Qoder、Roo、Cline、Continue、Kilo、CodeBuddy 和 Grok。预设通过模拟目录测试，未逐一启动所有客户端验证。
 
-- 支持直接存放和最多两层分类目录，输出按技能名平铺。跳过隐藏目录，重名时停止。
+- [Codex](https://developers.openai.com/codex/skills/) 默认使用 `~/.agents/skills`。如果该目录不存在，SkillPortage 会识别已有的 `$CODEX_HOME/skills`，通常为 `~/.codex/skills`。命令行可用 `codex-legacy` 直接选择后者。桌面版会单列系统技能和插件缓存。
+- [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/skill/skill-filesystem/README.md) 使用 `$DSH_HOME/skills`，通常为 `~/.dsh/skills`。桌面版还会列出 `$DSH_AGENTS_HOME/skills` 里的共享技能，默认位于 `~/.agents/skills`。命令行可用 `--path deepseek=~/.agents/skills` 选择共享位置。支持根目录下的 `名称/SKILL.md` 和 `名称.md`，导出单文件时会生成独立技能文件夹。已有同名 Markdown 文件时会阻止安装。
+- Windows 桌面版会检查 Harness 的安装记录和常见安装目录。可识别的应用包内置资源只列出名称和路径，具体条目因版本而异。
+- 其余预设支持直接存放和最多两层分类目录，输出按技能名平铺。扫描个人技能时跳过隐藏目录，重名时停止。
 - `SKILL.md` 使用 UTF-8 和 YAML 文件头，必须有描述。名称缺失时从目录补全，名称须与目录一致，使用小写英文字母、数字和单个连字符。
 - 脚本、参考文档、附件、二进制文件和空目录一起复制。工具不会运行脚本。改写 YAML 时可能丢失注释和排版。POSIX 权限只保留可执行标记。
 - 导出 Claude 技能时会移除部分专属字段并提示。钩子、可识别的动态命令、变量和无法保留的调用限制可能阻止同步。工具权限、MCP 依赖和脚本运行环境仍需单独确认。

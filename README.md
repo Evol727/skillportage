@@ -2,17 +2,17 @@
 
 **See which skills live in each agent. Pick where they go next.**
 
-[中文说明](README.zh-CN.md) · [Download interactive demo](https://github.com/Evol727/skillportage/releases/download/v0.2.0/SkillPortage-Demo.html) · [Releases](https://github.com/Evol727/skillportage/releases) · [Report an adapter issue](https://github.com/Evol727/skillportage/issues/new?template=compatibility.md)
+[中文说明](README.zh-CN.md) · [Download interactive demo](https://github.com/Evol727/skillportage/releases/download/v0.2.1/SkillPortage-Demo.html) · [Releases](https://github.com/Evol727/skillportage/releases) · [Report an adapter issue](https://github.com/Evol727/skillportage/issues/new?template=compatibility.md)
 
-**[Download Windows x64 portable](https://github.com/Evol727/skillportage/releases/download/v0.2.0/SkillPortage-Windows-x64.zip)** · [CLI](#try-it-in-a-minute) · [Checksums](https://github.com/Evol727/skillportage/releases/download/v0.2.0/SHA256SUMS.txt)
+**[Download Windows x64 portable](https://github.com/Evol727/skillportage/releases/download/v0.2.1/SkillPortage-Windows-x64.zip)** · [CLI](#try-it-in-a-minute) · [Checksums](https://github.com/Evol727/skillportage/releases/download/v0.2.1/SHA256SUMS.txt)
 
 ![SkillPortage desktop with five changes queued in a sample profile](docs/desktop-en.png)
 
 ## Windows desktop
 
-Extract the **entire ZIP**, then double-click `SkillPortage.exe`. The runtime is included. This build is unsigned. Check the release source and SHA-256 before running. The example above uses synthetic data.
+Extract the **entire ZIP**, open the **SkillPortage** folder and double-click **SkillPortage.exe**. Keep its runtime files alongside it. This build is unsigned. Check the release source and SHA-256 before running. The example above uses synthetic data.
 
-1. **Find your agents.** On launch, the app checks common configuration folders, app data and commands on PATH without running them. Missing personal folders appear together. Choose **Set folder** to browse or confirm a suggested location. Use **Add agent** for an undetected app or custom skill library.
+1. **Find your agents.** On launch, the app checks common folders, app data and commands on PATH without running them. **Planned** folders will be created only when you confirm an installation. Uncertain or unreadable paths appear together. Choose **Set folder** to browse, or **Add agent** for an undetected app or custom skill library.
 2. **Pick skills.** Each row is a skill. Click its name to see copies, choose a source when names coincide, then toggle target cells. Click a column header to select the filtered rows in bulk. Use **Columns** to hide clients you don't use.
 3. **Review and install.** Preview the whole batch, including different sources, and expand file changes. **Adaptation** compares the source with the proposed output. **Destination** shows what would change on disk. Blocked rows can be removed before confirming.
 4. **Undo.** Revert the latest shared batch after checking the affected paths. Local edits are protected. Turning off a pending switch just removes the selection.
@@ -45,16 +45,16 @@ A blocked row pauses the **whole batch**. Select only the reviewed targets to co
 
 ## Try it in a minute
 
-Download the [HTML demo](https://github.com/Evol727/skillportage/releases/download/v0.2.0/SkillPortage-Demo.html) and open it locally. No installation required. Filter **Conflict** to see an edit that would be lost, then **Blocked** to see why a conversion stops.
+Download the [HTML demo](https://github.com/Evol727/skillportage/releases/download/v0.2.1/SkillPortage-Demo.html) and open it locally. No installation required. Filter **Conflict** to see an edit that would be lost, then **Blocked** to see why a conversion stops.
 
 For the CLI, use Node.js 22+ and npm. The release tarball includes both runtime dependencies.
 
 ```sh
-npm install -g https://github.com/Evol727/skillportage/releases/download/v0.2.0/skillportage-0.2.0.tgz
+npm install -g https://github.com/Evol727/skillportage/releases/download/v0.2.1/skillportage-0.2.1.tgz
 skillportage demo
 ```
 
-Open `skillportage-demo.html`. This command uses synthetic data in a temporary folder. To work offline, download the tarball once and run `npm install -g --offline ./skillportage-0.2.0.tgz`.
+Open `skillportage-demo.html`. This command uses synthetic data in a temporary folder. To work offline, download the tarball once and run `npm install -g --offline ./skillportage-0.2.1.tgz`.
 
 <details>
 <summary>Run from a source checkout without global installation</summary>
@@ -102,11 +102,13 @@ Paths supplied through `--path` point to **the parent of skill folders**. Repeat
 
 | Level | IDs |
 | --- | --- |
-| Explicit invocation mapping | `claude`, `codex`, `cursor`, `codex-legacy` |
-| Portable skill folders and validation | `gemini`, `copilot`, `opencode`, `hermes`, `antigravity`, `windsurf`, `openclaw`, `kiro`, `qwen`, `trae`, `qoder`, `roo`, `cline`, `continue`, `kilo`, `deepseek`, `codebuddy`, `grok`, custom IDs |
+| Explicit invocation mapping | `claude`, `codex`, `cursor`, `codex-legacy`, `deepseek` |
+| Portable skill folders and validation | `gemini`, `copilot`, `opencode`, `hermes`, `antigravity`, `windsurf`, `openclaw`, `kiro`, `qwen`, `trae`, `qoder`, `roo`, `cline`, `continue`, `kilo`, `codebuddy`, `grok`, custom IDs |
 
-- Codex uses `.agents/skills`. Use `codex-legacy` to read older `.codex/skills` collections. Some agents search several directories. Choose one destination for shared paths.
-- Discovery checks direct skill folders and up to two category levels. Output is flat. Duplicate names block the batch. Hidden and system directories are skipped during discovery.
+- [Codex](https://developers.openai.com/codex/skills/) uses `~/.agents/skills` by default. When absent, SkillPortage picks an existing `$CODEX_HOME/skills` (normally `~/.codex/skills`). Use `codex-legacy` to address the latter explicitly. The desktop lists system and plugin sources separately.
+- [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/skill/skill-filesystem/README.md) uses `$DSH_HOME/skills` (normally `~/.dsh/skills`). The desktop also lists shared skills under `$DSH_AGENTS_HOME/skills` (normally `~/.agents/skills`). For that location in the CLI, specify `--path deepseek=~/.agents/skills`. Harness discovery reads one level of `name/SKILL.md` and `name.md`. A single file becomes a standalone skill folder on export. Existing same-name Markdown files block installation.
+- On Windows the desktop checks the Harness installer record and standard install folders. Known resources in its app archive are listed by name for inspection only. These entries can vary by version.
+- Other presets check direct skill folders and up to two category levels. Output is flat. Duplicate names block the batch. Personal scans skip hidden directories.
 - Each skill needs a UTF-8 `SKILL.md` with YAML frontmatter and a nonempty description. A missing name is inferred from the folder. Names must match the directory and use lowercase ASCII letters, digits and single hyphens.
 - Scripts, references, binary assets and empty directories travel together. The CLI never runs skill scripts. Only the executable bit is preserved on POSIX. Rewritten YAML can lose comments and formatting.
 - A Claude source loses agent-specific hints such as `argument-hint`, `model` and `context` on export. Review notes for omissions. Hooks, recognized dynamic commands, unsupported invocation restrictions and Claude substitutions can stop conversion. Unknown fields can survive without working on the target.
