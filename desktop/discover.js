@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { homedir } from 'node:os'
-import { parseDocument } from 'yaml'
+import { skillIntro } from './intro.js'
 import { agents, local, personalPaths } from '../src/agents.js'
 import { guard, inventory, stat } from '../src/files.js'
 import { bundledNames, harnessInstall } from './harness.js'
@@ -44,19 +44,6 @@ function subdirs(dir) {
     .readdirSync(dir, { withFileTypes: true })
     .filter((d) => d.isDirectory() && !d.isSymbolicLink() && !d.name.startsWith('.'))
     .map((d) => path.join(dir, d.name))
-}
-
-function metadata({ dir, flat }) {
-  const file = flat ? dir : path.join(dir, 'SKILL.md')
-  const info = stat(file)
-  if (!info?.isFile() || info.nlink !== 1 || info.size > 256 * 1024) return ''
-  const md = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')
-  const m = /^---[ \t]*\r?\n([\s\S]*?)^---[ \t]*(?:\r?\n|$)/m.exec(md)
-  if (!m || m.index !== 0) return ''
-  const description = parseDocument(m[1], { prettyErrors: false }).get('description')
-  return typeof description === 'string'
-    ? description.replace(/\s+/g, ' ').trim().slice(0, 280)
-    : ''
 }
 
 export function discover(settings = {}, options = {}) {
@@ -140,12 +127,6 @@ export function discover(settings = {}, options = {}) {
         const counts = new Map()
         for (const skill of found) counts.set(skill.name, (counts.get(skill.name) || 0) + 1)
         for (const item of found) {
-          let description = ''
-          try {
-            if (!item.error) description = metadata(item)
-          } catch {
-            /* plan validates the full file */
-          }
           const error =
             item.error || (counts.get(item.name) > 1 ? 'Duplicate skill name in this root' : '')
           skills.push({
@@ -155,7 +136,7 @@ export function discover(settings = {}, options = {}) {
             name: item.name,
             dir: item.dir,
             root,
-            description,
+            ...skillIntro(item),
             error,
           })
           if (kind === 'personal') entry.count++

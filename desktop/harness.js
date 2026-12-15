@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { local } from '../src/agents.js'
 import { guard } from '../src/files.js'
+import { maxIntroBytes, parseIntro } from './intro.js'
 
 const exe = 'DeepSeek Harness.exe'
 const raw = process.versions.electron ? createRequire(import.meta.url)('original-fs') : fs
@@ -39,8 +40,30 @@ export function harnessInstall(env, roots, live) {
   return dir ? path.join(dir, exe) : undefined
 }
 
-// The archive belongs to the desktop app. Index names from its header only.
-// Never extract files, follow archive links, or treat embedded assets as portable skills.
+// ASAR offsets are relative to the end of the padded header. Only read a bounded
+// SKILL.md entry from this same file descriptor, never external paths or links.
+function embeddedIntro(fd, start, length, file) {
+  if (
+    file.unpacked ||
+    file.link ||
+    !Number.isSafeInteger(file.size) ||
+    file.size <= 0 ||
+    file.size > maxIntroBytes ||
+    typeof file.offset !== 'string' ||
+    !/^\d+$/.test(file.offset)
+  )
+    return
+  const pos = start + Number(file.offset)
+  if (!Number.isSafeInteger(pos) || pos > length - file.size) return
+  try {
+    const bytes = Buffer.alloc(file.size)
+    if (raw.readSync(fd, bytes, 0, bytes.length, pos) === bytes.length)
+      return parseIntro(bytes.toString('utf8'))
+  } catch {
+    // Still list the name if its description is unavailable.
+  }
+}
+
 export function bundledNames(archive) {
   if (!guard(path.dirname(archive))) return []
   const info = raw.lstatSync(archive, { throwIfNoEntry: false })
@@ -50,6 +73,7 @@ export function bundledNames(archive) {
     const header = Buffer.alloc(16)
     if (raw.readSync(fd, header) !== 16) return []
     const size = header.readUInt32LE(12)
+    const start = 8 + header.readUInt32LE(4)
     if (!size || size > 16 * 1024 ** 2 || size > info.size - 16) return []
     const body = Buffer.alloc(size)
     if (raw.readSync(fd, body) !== size) return []
@@ -66,6 +90,7 @@ export function bundledNames(archive) {
           if (safe(name) && file && !file.link)
             found.push({
               name,
+              intro: start >= 16 + size ? embeddedIntro(fd, start, info.size, file) : undefined,
               dir: path.join(archive, 'dsh/node_modules/@deepseek-ai', pkg, type, name),
               error: 'Embedded in DeepSeek Harness · view only',
             })

@@ -1,6 +1,6 @@
 {
   "name": "skillportage",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "productName": "SkillPortage",
   "type": "module",
   "description": "Discover, adapt and sync local agent skills with a desktop matrix, CLI and undo.",

@@ -2,9 +2,9 @@
 
 **把技能同步给不同的 AI 助手，先看清哪些内容会被改写。**
 
-[English](README.md) · [下载交互式演示](https://github.com/Evol727/skillportage/releases/download/v0.2.1/SkillPortage-Demo.html) · [版本发布](https://github.com/Evol727/skillportage/releases) · [反馈适配问题](https://github.com/Evol727/skillportage/issues/new?template=compatibility.md)
+[English](README.md) · [下载交互式演示](https://github.com/Evol727/skillportage/releases/download/v0.2.2/SkillPortage-Demo.html) · [版本发布](https://github.com/Evol727/skillportage/releases) · [反馈适配问题](https://github.com/Evol727/skillportage/issues/new?template=compatibility.md)
 
-**[下载 Windows x64 免安装版](https://github.com/Evol727/skillportage/releases/download/v0.2.1/SkillPortage-Windows-x64.zip)** · [校验文件](https://github.com/Evol727/skillportage/releases/download/v0.2.1/SHA256SUMS.txt)
+**[下载 Windows x64 免安装版](https://github.com/Evol727/skillportage/releases/download/v0.2.2/SkillPortage-Windows-x64.zip)** · [校验文件](https://github.com/Evol727/skillportage/releases/download/v0.2.2/SHA256SUMS.txt)
 
 ![示例环境中的技能矩阵，有五项同步任务等待预览](docs/desktop-zh.png)
 
@@ -13,9 +13,19 @@
 完整解压 ZIP，打开 **SkillPortage** 文件夹，双击 **SkillPortage.exe**。请保留同目录下的运行文件，无需另装 Node.js。该版本未签名，请从项目发布页下载并核对 SHA-256。图中使用模拟数据。
 
 1. **确认目录。** 启动时检查常见配置目录、应用数据和命令行程序的位置，不会执行 Agent。「待创建」表示已经定位默认目录，首次确认安装时才会创建。路径不确定或无法读取时，点弹窗中的「指定目录」手动选择。未识别的应用可以通过「添加 Agent」选择预设或自定义技能库。
-2. **勾选技能。** 每行代表一个技能，每列代表一个目标。点技能名查看各份副本，同名时可切换来源。可以逐格勾选或点列头批量选择筛选结果，也可以隐藏不用的列。
+2. **查看简介，勾选技能。** 点技能名或旁边的「简介」查看用途和来源。每列代表一个目标，可以逐格勾选或点列头批量选择筛选结果。
 3. **预览并安装。** 支持把多个来源的技能一次分配给不同目标。展开「适配变化」和「目标文件」核对实际差异。清除冲突项后，点击「确认安装」才会写入。
 4. **撤销。** 左下角可预览并撤销最近一批同步。本地有手动修改时停止。取消勾选只会移出待同步清单。
+
+### 这个技能有什么用？
+
+![在示例环境中查看同名技能的简介和适用场景](docs/intro-zh.png)
+
+在搜索框输入用途关键词，点「简介」就能看到匹配的说明。如果多个 Agent 有同名技能，可分别点「查看简介」比较。只有点「用作来源」才会切换同步来源。
+
+简介在本机读取，保留作者原文。优先显示 `description`，缺失时使用短说明或标明出处的正文首段。文档中提供了 `whenToUse` 或 `when_to_use` 时，还会显示适用场景。每段最多显示 4096 个字符，超过 256 KiB 的技能文档不读取简介。查看时不会运行脚本或上传内容。
+
+### 识别范围
 
 桌面版处理个人目录，项目级目录可通过命令行操作。配置残留可能来自已卸载的客户端，多个 Agent 也可能读取同一个共享目录。矩阵里的对勾表示找到文件副本，实际加载情况要在目标应用里核对。内置和插件缓存作为额外只读来源，缓存取最近修改的版本。复制后可能仍需原客户端的专用工具。
 
@@ -25,16 +35,16 @@
 
 ## 快速体验
 
-下载 [HTML 演示](https://github.com/Evol727/skillportage/releases/download/v0.2.1/SkillPortage-Demo.html)，双击用浏览器打开即可。切换「冲突」检查可能被覆盖的内容，切换「已阻止」了解无法转换的原因。示例只含模拟数据。
+下载 [HTML 演示](https://github.com/Evol727/skillportage/releases/download/v0.2.2/SkillPortage-Demo.html)，双击用浏览器打开即可。切换「冲突」检查可能被覆盖的内容，切换「已阻止」了解无法转换的原因。示例只含模拟数据。
 
 命令行需要 Node.js 22 或更高版本及 npm。发布包已包含运行依赖。
 
 ```sh
-npm install -g https://github.com/Evol727/skillportage/releases/download/v0.2.1/skillportage-0.2.1.tgz
+npm install -g https://github.com/Evol727/skillportage/releases/download/v0.2.2/skillportage-0.2.2.tgz
 skillportage demo
 ```
 
-打开当前目录生成的 `skillportage-demo.html`。也可以先下载压缩包，再执行 `npm install -g --offline ./skillportage-0.2.1.tgz`。
+打开当前目录生成的 `skillportage-demo.html`。也可以先下载压缩包，再执行 `npm install -g --offline ./skillportage-0.2.2.tgz`。
 
 ### 从自己的技能开始
 
@@ -70,7 +80,7 @@ skillportage undo --apply
 
 - [Codex](https://developers.openai.com/codex/skills/) 默认使用 `~/.agents/skills`。如果该目录不存在，SkillPortage 会识别已有的 `$CODEX_HOME/skills`，通常为 `~/.codex/skills`。命令行可用 `codex-legacy` 直接选择后者。桌面版会单列系统技能和插件缓存。
 - [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/skill/skill-filesystem/README.md) 使用 `$DSH_HOME/skills`，通常为 `~/.dsh/skills`。桌面版还会列出 `$DSH_AGENTS_HOME/skills` 里的共享技能，默认位于 `~/.agents/skills`。命令行可用 `--path deepseek=~/.agents/skills` 选择共享位置。支持根目录下的 `名称/SKILL.md` 和 `名称.md`，导出单文件时会生成独立技能文件夹。已有同名 Markdown 文件时会阻止安装。
-- Windows 桌面版会检查 Harness 的安装记录和常见安装目录。可识别的应用包内置资源只列出名称和路径，具体条目因版本而异。
+- Windows 桌面版会检查 Harness 的安装记录和常见安装目录。应用包内置技能可查看名称、路径和可读取的简介，不支持单独安装。
 - 其余预设支持直接存放和最多两层分类目录，输出按技能名平铺。扫描个人技能时跳过隐藏目录，重名时停止。
 - `SKILL.md` 使用 UTF-8 和 YAML 文件头，必须有描述。名称缺失时从目录补全，名称须与目录一致，使用小写英文字母、数字和单个连字符。
 - 脚本、参考文档、附件、二进制文件和空目录一起复制。工具不会运行脚本。改写 YAML 时可能丢失注释和排版。POSIX 权限只保留可执行标记。

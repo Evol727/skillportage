@@ -213,6 +213,7 @@ function refresh(first = false) {
       const key = JSON.stringify(missing().map((a) => [a.id, a.status, a.dir]))
       if (next.example) {
         document.body.classList.remove('busy')
+        if (next.showIntro) document.querySelector('tbody .name').click()
         await document.fonts.ready
         await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
         await call('ready')
@@ -351,8 +352,8 @@ function render() {
       : source
         ? agent(source).dir
         : t(
-            '勾选技能对应的目标 Agent，预览后再安装。',
-            'Choose a destination for each skill, then preview the changes.',
+            '点技能名查看简介，勾选目标 Agent 后可预览同步。',
+            'Click a skill to read its overview, then choose where to install it.',
           ),
   )
   const right = div(head, 'header-right')
@@ -556,7 +557,7 @@ function grid() {
   const search = el(box, 'input')
   search.type = 'search'
   search.value = query
-  search.placeholder = t('搜索技能名称、描述或来源', 'Search skills and agents')
+  search.placeholder = t('搜索技能名称、用途或来源', 'Search names, uses or agents')
   search.setAttribute('aria-label', search.placeholder)
   el(box, 'kbd', '', '/')
   search.oninput = () => {
@@ -643,13 +644,15 @@ function groups() {
         (!source || source === s.agent) &&
         (!filter || filter === s.kind || (filter === 'managed' && s.managed)),
     )
-    if (
-      !variants.length ||
-      !variants.some((s) =>
-        [s.description, name, agent(s.agent).label].join(' ').toLowerCase().includes(q),
-      )
-    )
-      continue
+    const matches = q
+      ? variants.filter((s) =>
+          [s.description, s.whenToUse, name, agent(s.agent).label]
+            .join(' ')
+            .toLowerCase()
+            .includes(q),
+        )
+      : variants
+    if (!matches.length) continue
     const queued = [...picks.values()].find((r) => copy(r.source)?.name === name)
     if (pendingOnly && !queued) continue
     const s =
@@ -660,7 +663,8 @@ function groups() {
       variants.find((s) => !s.error) ||
       variants.find((s) => !s.managed) ||
       variants[0]
-    entries.push({ name, all, s, variants, locked: queued && queued.source !== s.key })
+    const intro = matches.includes(s) ? s : matches[0]
+    entries.push({ name, all, s, intro, variants, locked: queued && queued.source !== s.key })
   }
   return entries.sort((a, b) => a.name.localeCompare(b.name))
 }
@@ -739,14 +743,19 @@ function table(keep = false) {
     const selected = [...picks.values()].some((r) => r.source === s.key)
     const tr = el(tbody, 'tr', selected ? 'pending' : '')
     const first = el(tr, 'td')
-    btn(
+    const about = btn(
       first,
       'name',
       null,
       name,
       () => detail(row),
-      name + (s.description ? ' · ' + s.description : ''),
+      t('查看技能简介 · ', 'View skill overview · ') + name,
     )
+    about.setAttribute('aria-haspopup', 'dialog')
+    const tip = row.intro.description || row.intro.whenToUse
+    if (tip) about.title = name + ' · ' + (tip.length > 200 ? tip.slice(0, 200) + '…' : tip)
+    const label = span(about, 'about-link')
+    label.append(icon('book'), t('简介', 'About'))
     const meta = div(first, 'skill-meta row')
     if (variants.length > 1) {
       const opts = variants.map((v) => [v.key, agent(v.agent).label + ' · ' + word(v.kind)])
@@ -856,9 +865,53 @@ function actions() {
     review(false),
   ).disabled = !picks.size
 }
-function detail({ s, all }) {
+function detail({ s, all, intro }) {
   const { body, foot } = popup(s.name, true)
-  el(body, 'p', 'selectable', s.description || t('未提供描述', 'No description'))
+  const panel = el(body, 'section', 'overview')
+  const heading = div(panel, 'row wrap')
+  heading.append(icon('book'))
+  el(heading, 'h3', '', t('技能简介', 'Skill overview'))
+  const credits = span(heading, 'muted')
+  const content = div(panel, 'selectable')
+  content.setAttribute('aria-live', 'polite')
+  const section = div(body, 'row copies-title')
+  el(section, 'h3', '', t('来源与位置', 'Sources and locations'))
+  span(section, 'pill', String(all.length))
+  const switches = new Map()
+  function show(item) {
+    credits.textContent = agent(item.agent).label + ' · ' + word(item.kind)
+    content.replaceChildren()
+    const origin = {
+      excerpt: t('摘自技能正文', 'From the skill document'),
+      short: t('作者短说明', 'Author summary'),
+    }[item.descriptionSource]
+    if (origin) div(content, 'intro-origin', origin)
+    if (item.description) el(content, 'p', '', item.description)
+    else if (!item.whenToUse)
+      el(
+        content,
+        'p',
+        '',
+        item.descriptionSource === 'unavailable'
+          ? t(
+              '无法读取简介。请检查下方路径和文件权限，或重新扫描。',
+              'Overview unavailable. Check the path and file permissions, or rescan.',
+            )
+          : t('技能文档中没有可显示的简介。', 'No introduction was found in this skill document.'),
+      )
+    if (item.whenToUse) {
+      div(content, 'intro-origin', t('适用场景', 'When to use'))
+      el(content, 'p', '', item.whenToUse)
+    }
+    for (const [key, button] of switches) {
+      const current = item.key === key
+      button.setAttribute('aria-pressed', String(current))
+      button.lastElementChild.textContent = current
+        ? t('正在查看', 'Viewing')
+        : t('查看简介', 'View overview')
+    }
+    body.scrollTop = 0
+  }
   for (const item of all) {
     const box = div(body, 'review')
     const line = div(box, 'row wrap')
@@ -868,9 +921,20 @@ function detail({ s, all }) {
     span(line, 'pill', word(item.kind))
     if (item.key === s.key) span(line, 'pill accent', t('当前来源', 'Source'))
     if (item.managed) span(line, 'pill good', word('managed'))
-    div(box, 'pathline', item.dir)
+    if (all.length > 1) {
+      div(line, 'grow')
+      const button = btn(
+        line,
+        'ghost link view-copy',
+        'book',
+        t('查看简介', 'View overview'),
+        () => show(item),
+        t('查看简介 · ', 'View overview · ') + a.label + ' · ' + word(item.kind),
+      )
+      switches.set(item.key, button)
+    }
+    div(box, 'pathline', item.demoPath || item.dir)
     if (item.error) div(box, 'notice', local(item.error))
-    if (item.description !== s.description) el(box, 'p', 'selectable', item.description)
     if (item.key !== s.key && !item.error)
       btn(box, 'ghost link', null, t('用作来源', 'Use as source'), () => {
         if ([...picks.values()].some((r) => copy(r.source).name === s.name))
@@ -880,6 +944,13 @@ function detail({ s, all }) {
         goto('grid')
       })
   }
+  show(intro)
+  if (all.length > 1)
+    span(
+      foot,
+      'muted grow',
+      t('查看其他简介不会切换同步来源。', 'Viewing another copy keeps your sync source.'),
+    )
   btn(foot, 'primary', null, t('关闭', 'Done'), () => modal.close())
 }
 function review(undo) {
@@ -984,8 +1055,8 @@ function help() {
     [
       t('1 · 找到来源', '1 · Find a source'),
       t(
-        '左边按来源筛选，点名称查看实际路径。相同名称会合并，可指定其中一个来源。插件缓存不代表插件已启用。',
-        'Filter by source. Click a name to see paths and choose a copy. Cached plugins may be inactive.',
+        '点技能名或「简介」查看用途、适用场景和实际路径。简介取自本地技能文档，可按原文搜索。同名时可分别查看，再用「用作来源」选择要同步的版本。',
+        'Click a name or About to see its purpose and location. Search the original text from local skill documents. For multiple copies, read each overview and choose Use as source separately.',
       ),
     ],
     [

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.2 · 2026-12-15
+
+- Open a skill overview from the matrix and search by purpose or usage guidance.
+- Compare descriptions of same-name copies without changing the sync source or queued targets.
+- Read longer local descriptions and labeled fallback excerpts, including view-only DeepSeek Harness entries.
+
 ## 0.2.1 · 2026-12-15
 
 - Detect existing Codex home skills, including system-only installations, and list built-ins and plugin caches separately.

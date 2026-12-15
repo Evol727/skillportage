@@ -2,7 +2,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-export function populate(home) {
+export function populate(home, language) {
   for (const root of [
     '.claude/skills',
     '.cursor/skills',
@@ -33,7 +33,16 @@ export function populate(home) {
         '\n',
     )
   }
-  put('.claude/skills', 'api-review', 'Review API changes before publishing.')
+  put(
+    '.claude/skills',
+    'api-review',
+    language === 'zh'
+      ? '对比新旧 API，找出被删除的字段、必填参数和响应格式变化，列出可能受影响的调用方。'
+      : 'Compare two API versions for removed fields, new required parameters and changes to response formats. List the clients likely to be affected.',
+    language === 'zh'
+      ? 'whenToUse: 发布新版本前，检查接口改动是否影响现有用户。\n'
+      : 'whenToUse: Before a release, check whether existing clients will still work.\n',
+  )
   put('.cursor/skills', 'api-review', 'Check API migrations and examples.')
   put(
     '.claude/skills',

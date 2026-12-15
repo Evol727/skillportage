@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, session } from 'electron'
 import { Worker } from 'node:worker_threads'
 import { fileURLToPath } from 'node:url'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 import { tmpdir } from 'node:os'
 import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { populate } from './sample.js'
@@ -23,7 +23,7 @@ if (smoke || sample) {
   sandbox = mkdtempSync(join(realpathSync(tmpdir()), 'portage-check-'))
   app.setPath('userData', sandbox)
   process.env.SKILLPORTAGE_STATE_DIR = join(sandbox, 'state')
-  if (sample) populate(sandbox)
+  if (sample) populate(sandbox, example)
   if (smoke || example) setTimeout(() => app.exit(2), 25000).unref()
 }
 function request(action, payload) {
@@ -117,7 +117,12 @@ else {
             throw Error('Unsupported command')
           const value = await request(action, payload)
           if (['scan', 'configure'].includes(action)) value.appVersion = app.getVersion()
-          if (example && action === 'scan') value.example = example
+          if (example && action === 'scan') {
+            value.example = example
+            value.showIntro = process.argv.includes('--show-intro')
+            for (const skill of value.skills)
+              skill.demoPath = join('~', relative(sandbox, skill.dir))
+          }
           return { value }
         } catch (e) {
           if (example || smoke) {
