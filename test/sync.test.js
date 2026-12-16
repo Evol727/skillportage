@@ -323,7 +323,9 @@ test('check is read-only and compares the adapted tree independently of local hi
     report.rows[0].diff.map((d) => d.file),
     ['SKILL.md', 'agents/openai.yaml', 'scripts/run.sh'],
   )
-  assert.doesNotMatch(missing.stdout, /private/)
+  // macOS temporary directories resolve under /private/var. Match fixture contents only.
+  const privateContent = /private (requirements|body|script)/
+  assert.doesNotMatch(missing.stdout, privateContent)
   assert.ok(!fs.existsSync(dirs.get('codex')))
   assert.ok(!fs.existsSync(path.join(root, 'history')))
   commit('codex', 'cursor')
@@ -335,7 +337,7 @@ test('check is read-only and compares the adapted tree independently of local hi
   const changed = run(...args)
   assert.equal(changed.status, 2)
   assert.match(changed.stdout, /CHANGED[\s\S]+add +agents\/openai.yaml/)
-  assert.doesNotMatch(changed.stdout, /private/)
+  assert.doesNotMatch(changed.stdout, privateContent)
   assert.ok(!fs.existsSync(file('codex', 'agents/openai.yaml')))
   assert.equal(run(...args, '--apply').status, 1)
   assert.equal(run(...args, '--html', 'review.html').status, 1)
@@ -362,7 +364,7 @@ test('check reports exact attachment changes and ignores unrelated skills only o
   fs.rmdirSync(file('cursor', 'empty'))
   const result = run(...args, '--allow-extra')
   assert.equal(result.status, 2)
-  assert.doesNotMatch(result.stdout, /private|lines/)
+  assert.doesNotMatch(result.stdout, /private (text|local edit)|"lines":/)
   const [row] = JSON.parse(result.stdout).rows
   assert.equal(row.status, 'changed')
   assert.deepEqual(
