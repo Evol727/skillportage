@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
 import { parse } from 'yaml'
 import { directories, agents } from '../src/agents.js'
-import { plan, summary } from '../src/plan.js'
+import { check, plan, summary } from '../src/plan.js'
 import { apply, history, undoPlan } from '../src/history.js'
 import { demo, report } from '../src/report.js'
 import { hash, readTree } from '../src/files.js'
@@ -306,4 +306,209 @@ test('CLI returns 2 on conflicting targets, 1 on bad selection', (t) => {
   assert.equal(run(...args).status, 2)
   assert.equal(run(...args, '--only', 'oops').status, 1)
   assert.equal(run(...args, '--to', 'oops').status, 1)
+})
+
+test('check is read-only and compares the adapted tree independently of local history', (t) => {
+  const { put, run, dirs, commit, root, file } = sandbox(t)
+  put('claude', md(manual + 'compatibility: private requirements\n', 'private body'))
+  put('claude', 'private script', 'scripts/run.sh')
+  const args = ['check', '--project', '.', '--from', 'claude', '--to', 'codex,cursor']
+  const missing = run(...args, '--json')
+  assert.equal(missing.status, 2)
+  const report = JSON.parse(missing.stdout)
+  assert.equal(report.issues, 2)
+  assert.equal(report.applied, false)
+  assert.equal(report.rows[0].status, 'missing')
+  assert.deepEqual(
+    report.rows[0].diff.map((d) => d.file),
+    ['SKILL.md', 'agents/openai.yaml', 'scripts/run.sh'],
+  )
+  assert.doesNotMatch(missing.stdout, /private/)
+  assert.ok(!fs.existsSync(dirs.get('codex')))
+  assert.ok(!fs.existsSync(path.join(root, 'history')))
+  commit('codex', 'cursor')
+  fs.writeFileSync(path.join(root, 'history/index.json'), 'invalid')
+  const clean = run(...args, '--json')
+  assert.equal(clean.status, 0, clean.stderr)
+  assert.ok(JSON.parse(clean.stdout).rows.every((r) => r.status === 'same'))
+  fs.unlinkSync(file('codex', 'agents/openai.yaml'))
+  const changed = run(...args)
+  assert.equal(changed.status, 2)
+  assert.match(changed.stdout, /CHANGED[\s\S]+add +agents\/openai.yaml/)
+  assert.doesNotMatch(changed.stdout, /private/)
+  assert.ok(!fs.existsSync(file('codex', 'agents/openai.yaml')))
+  assert.equal(run(...args, '--apply').status, 1)
+  assert.equal(run(...args, '--html', 'review.html').status, 1)
+  assert.ok(!fs.existsSync(path.join(root, 'review.html')))
+})
+
+test('check reports exact attachment changes and ignores unrelated skills only on request', (t) => {
+  const { put, run, commit, file } = sandbox(t)
+  put('claude', Buffer.from([0, 1]), 'assets/image.bin')
+  put('claude', 'private text', 'references/start.md')
+  fs.mkdirSync(file('claude', 'empty'))
+  commit('cursor')
+  put('cursor', md('', '', 'local'), 'SKILL.md', 'local')
+  const args = ['check', '--project', '.', '--from', 'claude', '--to', 'cursor', '--json']
+  const strict = run(...args)
+  assert.equal(strict.status, 2)
+  assert.equal(JSON.parse(strict.stdout).rows[1].status, 'extra')
+  assert.equal(run(...args, '--allow-extra').status, 0)
+  assert.equal(run(...args, '--only', 'audit').status, 0)
+  put('cursor', Buffer.from([0, 2]), 'assets/image.bin')
+  put('cursor', 'private local edit', 'extra.txt')
+  fs.unlinkSync(file('cursor', 'references/start.md'))
+  fs.rmdirSync(file('cursor', 'references'))
+  fs.rmdirSync(file('cursor', 'empty'))
+  const result = run(...args, '--allow-extra')
+  assert.equal(result.status, 2)
+  assert.doesNotMatch(result.stdout, /private|lines/)
+  const [row] = JSON.parse(result.stdout).rows
+  assert.equal(row.status, 'changed')
+  assert.deepEqual(
+    row.diff.map((d) => [d.kind, d.file]),
+    [
+      ['edit', 'assets/image.bin'],
+      ['add', 'empty/'],
+      ['remove', 'extra.txt'],
+      ['add', 'references/start.md'],
+    ],
+  )
+})
+
+test('check rejects invalid scopes, unsupported policies and same-name copies in categories', (t) => {
+  const { put, dirs, batch, run, commit } = sandbox(t)
+  assert.throws(() => check(dirs, 'codex', ['claude']), /No skills/)
+  assert.throws(() => check(dirs, 'claude', ['codex'], ['unknown']), /Skill not found/)
+  assert.throws(() => check(dirs, 'claude', ['codex', 'cline']), /Overlapping/)
+  put('claude', md(manual))
+  assert.equal(check(dirs, 'claude', ['gemini']).rows[0].status, 'blocked')
+  commit('cursor')
+  put('cursor', md(manual), 'SKILL.md', 'category/audit')
+  assert.equal(batch('cursor')[0].status, 'conflict')
+  assert.equal(check(dirs, 'claude', ['cursor'], ['audit'], true).rows[0].status, 'conflict')
+  put('codex', md('', '', 'anthropic-skills'), 'SKILL.md', 'anthropic-skills')
+  assert.match(check(dirs, 'codex', ['claude']).rows[0].notes[0], /reserves/)
+  assert.equal(run('check', '--project', '.', '--from', 'claude', '--to', 'gemini').status, 2)
+  assert.equal(run('plan', '--allow-extra').status, 1)
+})
+
+test('a valid skill cannot hide misplaced or misnamed SKILL.md files', (t) => {
+  const { put, dirs, commit } = sandbox(t)
+  commit('cursor')
+  put('claude', md('', '', 'other'), 'skill.md', 'other')
+  fs.writeFileSync(path.join(dirs.get('claude'), 'SKILL.md'), md())
+  const report = check(dirs, 'claude', ['cursor'])
+  assert.equal(report.issues, 2)
+  assert.match(report.rows.find((r) => r.name === 'other').notes[0], /Rename skill.md/)
+  assert.match(report.rows.find((r) => r.name === 'SKILL.md').notes[0], /Misplaced/)
+  assert.equal(report.rows.find((r) => r.name === 'audit').status, 'same')
+})
+
+test('Action checks only the workspace and escapes annotations from the checkout', (t) => {
+  const { root, put, commit } = sandbox(t)
+  const action = fileURLToPath(new URL('../scripts/check-action.mjs', import.meta.url))
+  const run = (overrides = {}) =>
+    spawnSync(process.execPath, [action], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        GITHUB_WORKSPACE: root,
+        SP_PROJECT: '.',
+        SP_FROM: 'custom',
+        SP_TO: 'cursor',
+        SP_ALLOW_EXTRA: 'false',
+        SP_ONLY: '',
+        SP_PATHS: 'custom=.claude/skills\r\n',
+        ...overrides,
+      },
+    })
+  commit('cursor')
+  assert.equal(run().status, 0)
+  put('cursor', 'local', 'assets/100%0A.txt')
+  const changed = run()
+  assert.equal(changed.status, 2)
+  assert.match(
+    changed.stdout,
+    /::error .*changed.*\.cursor\/skills\/audit%0Aremove assets\/100%250A.txt/,
+  )
+  assert.equal(run({ SP_PATHS: 'custom=../outside' }).status, 1)
+  assert.equal(run({ SP_PROJECT: '..' }).status, 1)
+  assert.equal(run({ SP_ALLOW_EXTRA: 'typo' }).status, 1)
+})
+
+test('init, check, plan, sync and the Action share one project configuration', (t) => {
+  const { root, run, file, put } = sandbox(t)
+  const init = run('init', '--from', 'claude', '--to', 'codex,cursor', '--allow-extra', '--json')
+  assert.equal(init.status, 0, init.stderr)
+  const config = path.join(root, 'skillportage.yml')
+  assert.equal(JSON.parse(init.stdout).file, config)
+  const original = fs.readFileSync(config, 'utf8')
+  assert.equal(run('init').status, 1)
+  assert.equal(fs.readFileSync(config, 'utf8'), original)
+  assert.equal(run('check').status, 2)
+  assert.equal(JSON.parse(run('plan', '--json').stdout).rows.length, 2)
+  assert.equal(run('sync').status, 0)
+  assert.ok(!fs.existsSync(file('codex')))
+  assert.equal(run('sync', '--apply').status, 0)
+  put('cursor', md('', '', 'private'), 'SKILL.md', 'private')
+  assert.equal(run('check').status, 0)
+  const action = fileURLToPath(new URL('../scripts/check-action.mjs', import.meta.url))
+  const checkAction = (extra) =>
+    spawnSync(process.execPath, [action], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        GITHUB_WORKSPACE: root,
+        SP_PROJECT: '.',
+        SP_FROM: '',
+        SP_TO: '',
+        SP_ALLOW_EXTRA: extra,
+        SP_ONLY: '',
+        SP_PATHS: '',
+      },
+    })
+  assert.equal(checkAction('').status, 0)
+  assert.equal(checkAction('false').status, 2)
+  assert.equal(run('check', '--project', '.', '--from', 'claude', '--to', 'cursor').status, 2)
+})
+
+test('project-relative custom paths work from another cwd and only can narrow the selection', (t) => {
+  const { root, run } = sandbox(t)
+  const project = path.join(root, 'my project')
+  fs.mkdirSync(project)
+  fs.cpSync(path.join(root, '.claude/skills'), path.join(project, 'team skills'), {
+    recursive: true,
+  })
+  fs.writeFileSync(
+    path.join(project, 'skillportage.yml'),
+    ['from: team', 'to: [cursor]', 'paths:', '  team: ./team skills', 'only: [audit]'].join('\n'),
+  )
+  assert.equal(run('sync', '--project', project, '--apply').status, 0)
+  assert.ok(fs.existsSync(path.join(project, '.cursor/skills/audit/SKILL.md')))
+  assert.equal(run('check', '--project', project, '--only', 'audit').status, 0)
+  assert.equal(run('check', '--project', project, '--only', 'other').status, 1)
+})
+
+test('a malformed or escaping project configuration cannot enable writes', (t) => {
+  const { root, run, file } = sandbox(t)
+  const config = path.join(root, 'skillportage.yml')
+  for (const invalid of [
+    'from: codex',
+    'only: []',
+    'apply: true',
+    'allow-extra: yes',
+    'paths: {cursor: ../outside}',
+    'paths: {cursor: .git/hooks}',
+    'paths: {cursor: /tmp}',
+    'paths: {cursor: ~/.cursor/skills}',
+    'paths: {cursor: .claude/skills}',
+  ]) {
+    fs.writeFileSync(config, 'from: claude\nto: [cursor]\n' + invalid)
+    assert.equal(run('sync', '--apply').status, 1, invalid)
+    assert.ok(!fs.existsSync(file('cursor')))
+  }
+  fs.writeFileSync(config, 'from: claude\nto: [cursor]\n')
+  fs.linkSync(config, path.join(root, 'other.yml'))
+  assert.equal(run('check').status, 1)
 })

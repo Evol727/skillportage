@@ -2,8 +2,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import { randomUUID } from 'node:crypto'
-import { guard, contains, stat, checkTarget } from '../src/files.js'
-import { plan, summary } from '../src/plan.js'
+import { guard, contains, stat, checkTarget, readSource } from '../src/files.js'
+import { compare, fileChanges, plan, summary } from '../src/plan.js'
 import { history, apply, stateDir, undoPlan } from '../src/history.js'
 import { discover } from './discover.js'
 
@@ -60,6 +60,71 @@ export function service(options = {}) {
   }
   function check(v) {
     if (!snapshot || v !== snapshot.version) throw Error('Scan changed. Refresh and select again.')
+  }
+  function alternateCopy(row) {
+    return snapshot.skills.find(
+      (f) =>
+        f.agent === row.target &&
+        ['personal', 'shared', 'legacy'].includes(f.kind) &&
+        f.name === row.name &&
+        !same(f.dir, row.dest),
+    )
+  }
+  function audit({ version, from }) {
+    check(version)
+    const sources = snapshot.skills.filter((s) => s.agent === from && s.kind === 'personal')
+    if (!sources.length) throw Error('Select an agent with personal skills')
+    const dirs = new Map(snapshot.agents.map((a) => [a.id, a.dir]))
+    const targets = []
+    const shared = []
+    for (const a of snapshot.agents) {
+      if (a.id === from || !['ready', 'planned'].includes(a.status)) continue
+      const owner = [from, ...targets].find((k) => same(dirs.get(k), a.dir))
+      if (owner) shared.push({ id: a.id, owner })
+      else targets.push(a.id)
+    }
+    const cells = []
+    if (!targets.length) return { from, targets, shared, cells }
+    const state = history()
+    const lookup = new Map(sources.map((s) => [s.dir, s]))
+    for (const row of compare(dirs, from, targets, [], state.managed)) {
+      const source = lookup.get(row.source)
+      if (!source || source.name !== row.name)
+        throw Error('Scan changed. Refresh and select again.')
+      const alt = alternateCopy(row)
+      const cell = {
+        source: source.key,
+        target: row.target,
+        status: row.status,
+        dest: row.dest,
+        notes: row.notes,
+        diff: fileChanges(row),
+      }
+      if (alt && !['blocked', 'conflict'].includes(row.status)) {
+        cell.status = 'conflict'
+        cell.notes = ['Same name in another skill location: ' + alt.dir]
+        if (!row.before && alt.kind === 'shared' && !alt.error) {
+          cell.dest = alt.dir
+          try {
+            const before = readSource(alt.dir, alt.flat)
+            if (!before) throw Error('Scan changed. Refresh and select again.')
+            cell.diff = fileChanges({ ...row, before })
+            if (!cell.diff.length || same(alt.dir, source.dir)) {
+              cell.status = 'shared'
+              cell.notes = ['Shared path · check activation in other agents']
+            }
+          } catch (e) {
+            cell.status = 'blocked'
+            cell.notes = [e.message]
+            cell.diff = []
+          }
+        }
+      }
+      cells.push(cell)
+    }
+    if (cells.length !== sources.length * targets.length)
+      throw Error('Scan changed. Refresh and select again.')
+    return { from, targets, shared, cells }
   }
   function configure({ version, id, dir, reset }) {
     check(version)
@@ -140,15 +205,7 @@ export function service(options = {}) {
             (f) => f.root === s.root && f.name === row.name && f.agent === s.agent,
           )
           if (!selected || !same(selected.dir, row.source)) throw Error('Source moved. Scan again.')
-          if (
-            snapshot.skills.some(
-              (f) =>
-                f.agent === t.id &&
-                ['personal', 'shared', 'legacy'].includes(f.kind) &&
-                f.name === row.name &&
-                !same(f.dir, row.dest),
-            )
-          ) {
+          if (alternateCopy(row)) {
             row.status = 'conflict'
             if (!row.notes.includes('Same name in a DeepSeek Markdown file'))
               row.notes.unshift('Same name in another skill location')
@@ -177,5 +234,5 @@ export function service(options = {}) {
     const batch = apply(rows, state, previous)
     return { batch }
   }
-  return { scan, configure, prepare, commit }
+  return { scan, configure, audit, prepare, commit }
 }

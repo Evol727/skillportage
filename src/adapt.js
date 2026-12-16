@@ -25,7 +25,8 @@ function object(text, file) {
 }
 
 export function adapt(files, name, from, to, notes) {
-  if (to === 'claude' && name === 'synced') throw Error('Claude reserves the directory "synced"')
+  if (to === 'claude' && ['synced', 'anthropic-skills'].includes(name))
+    throw Error('Claude reserves the directory "' + name + '"')
   const md = decoder.decode(files.get('SKILL.md').data)
   const match = /^---[ \t]*\r?\n([\s\S]*?)^---[ \t]*(?:\r?\n|$)/m.exec(md)
   if (!match || match.index !== 0) throw Error('Missing YAML frontmatter')

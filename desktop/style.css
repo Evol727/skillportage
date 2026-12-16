@@ -681,6 +681,126 @@ th:first-child {
 .toggle.on:before {
   transform: translateX(14px);
 }
+.audit-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.muted + .audit-counts {
+  margin-top: 8px;
+}
+.stat {
+  font-weight: 500;
+  color: var(--muted);
+  padding: 7px 11px;
+}
+.stat strong {
+  color: var(--ink);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.stat[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--active);
+}
+.stat[data-kind]:not([data-kind=''])::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--tone);
+}
+.audit-table col.first {
+  width: 189px;
+}
+.audit-col {
+  width: 112px;
+}
+.audit-table td {
+  height: 62px;
+  padding: 0 4px;
+}
+.audit-table td:first-child {
+  padding: 0 15px;
+  font-weight: 600;
+  font-size: 13px;
+}
+.audit-table .skill-meta {
+  font-weight: 400;
+}
+.audit-table .column:disabled {
+  opacity: 1;
+  color: var(--ink);
+}
+.audit-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+.audit-cell.dim {
+  opacity: 0.36;
+}
+.audit-cell input {
+  accent-color: #6552da;
+  margin: 0;
+  height: 14px;
+  width: 14px;
+  cursor: pointer;
+}
+.audit-table td:has(input:checked) {
+  background: var(--active);
+}
+.stat.same,
+.result.same {
+  --tone: var(--good);
+  --tint: var(--soft);
+}
+.stat.create,
+.result.create {
+  --tone: var(--muted);
+  --tint: var(--hover);
+}
+.stat.update,
+.result.update {
+  --tone: var(--accent);
+  --tint: var(--active);
+}
+.stat.conflict,
+.result.conflict {
+  --tone: var(--warn);
+  --tint: var(--gold);
+}
+.stat.blocked,
+.result.blocked {
+  --tone: var(--red);
+  --tint: var(--error);
+}
+.stat.shared,
+.result.shared {
+  --tone: var(--muted);
+  --tint: var(--bg);
+}
+.result {
+  color: var(--tone);
+  background: var(--tint);
+  gap: 4px;
+  padding: 5px 8px;
+  border: 0;
+  box-shadow: none;
+  font-size: 12px;
+  border-radius: 7px;
+}
+.result:hover {
+  color: var(--tone);
+  background: var(--tint);
+  outline: 1px solid currentColor;
+}
+.result svg {
+  width: 14px;
+  height: 14px;
+}
 .cell:hover .toggle:not(.on) {
   background: #b9acd9;
 }

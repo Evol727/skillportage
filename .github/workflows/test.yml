@@ -3,6 +3,39 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
+  action:
+    runs-on: ubuntu-latest
+    outputs:
+      release_message: ${{ steps.version.outputs.message }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - id: version
+        run: echo "message=Release SkillPortage v$(node -p 'require("./package.json").version')" >> "$GITHUB_OUTPUT"
+      - name: Generate copies of the example skill
+        run: |
+          mkdir -p sandbox/.claude
+          cp -R examples/skills sandbox/.claude/skills
+          node bin/skillportage.js init --project sandbox --from claude --to codex,cursor
+          node bin/skillportage.js sync --project sandbox --apply
+        env:
+          SKILLPORTAGE_STATE_DIR: ${{ runner.temp }}/skillportage-state
+      - uses: ./
+        with:
+          project: sandbox
+      - run: echo 'changed' >> sandbox/.cursor/skills/brief/assets/template.md
+      - uses: ./
+        id: drift
+        continue-on-error: true
+        with:
+          project: sandbox
+      - if: steps.drift.outcome != 'failure'
+        run: exit 1
   test:
     strategy:
       fail-fast: false
@@ -25,3 +58,9 @@ jobs:
         shell: bash
         run: npm install --prefix smoke --offline --ignore-scripts ./skillportage-*.tgz
       - run: node smoke/node_modules/skillportage/bin/skillportage.js --version
+  release:
+    needs: [test, action]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == needs.action.outputs.release_message
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml

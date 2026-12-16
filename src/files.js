@@ -39,7 +39,25 @@ export function inventory(root, agent) {
   const harness = agent === 'deepseek'
   const names = []
   function walk(dir, depth) {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const entries = fs.readdirSync(dir, { withFileTypes: true })
+    // Inspect the recorded spelling even on case-insensitive filesystems.
+    const marker = entries.find((e) => e.name.toLowerCase() === 'skill.md')
+    if (marker && depth) {
+      const skill = { name: path.basename(dir), dir }
+      if (marker.name !== 'SKILL.md') skill.error = 'Rename ' + marker.name + ' to SKILL.md'
+      else if (!marker.isFile()) skill.error = 'Expected a regular SKILL.md file'
+      names.push(skill)
+      return
+    }
+    if (marker && !harness)
+      names.push({
+        name: marker.name,
+        dir: path.join(dir, marker.name),
+        error: 'Misplaced ' + marker.name + ' at skills root. Use <skill-name>/SKILL.md',
+      })
+    if (depth === (harness ? 1 : 3)) return
+    for (const entry of entries) {
+      if (entry === marker && !harness) continue
       if (entry.name.startsWith('.') || entry.name === 'node_modules') continue
       const sub = path.join(dir, entry.name)
       if (entry.isSymbolicLink()) {
@@ -49,8 +67,7 @@ export function inventory(root, agent) {
           error: 'Linked skill or category. Use its real directory as --path',
         })
       } else if (entry.isDirectory()) {
-        if (stat(path.join(sub, 'SKILL.md'))) names.push({ name: entry.name, dir: sub })
-        else if (!harness && depth < 2) walk(sub, depth + 1)
+        walk(sub, depth + 1)
       } else if (harness && entry.isFile() && entry.name.endsWith('.md')) {
         const info = stat(sub)
         names.push({

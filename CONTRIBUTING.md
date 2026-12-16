@@ -15,3 +15,12 @@ Keep scripts inert. Preserve unknown fields unless an explicit mapping says othe
 
 Before opening a pull request, review the diff for generated reports, credentials and personal paths.
 For a compatibility issue, use a minimal fictional skill and the command that reproduced the issue.
+
+## Release
+
+Update both package versions, the changelog, release links and bilingual notes in `releases/vX.Y.Z.md`.
+Run the full tests and the isolated desktop smoke test. On a push to `main` with the exact
+single-line commit message `Release SkillPortage vX.Y.Z` matching package.json, the Test workflow
+calls Publish release after the OS and Node matrix and the example Action pass. The publishing
+job checks the tag against the message again. Use the manual Publish release workflow on
+`main` for a reviewed build without a release commit. Published tags must be new.

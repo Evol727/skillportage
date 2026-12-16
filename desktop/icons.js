@@ -7,6 +7,7 @@ const paths = {
   close: 'M6 6l12 12M6 18L18 6',
   refresh: 'M20 10a8 8 0 1 0 0 5 M20 4v6h-6',
   check: 'M5 12l4 4 10-10',
+  audit: 'M20 12a8 8 0 1 1-8-8M9 11l3 3 9-10M18 18l4 4',
   up: 'M12 19V5M6 11l6-6 6 6',
   sync: 'M4 8h16l-5-5 M20 16H4l5 5',
   undo: 'M4 10a8 8 0 1 1 1 7M4 4v6h6M12 8v5l3 2',

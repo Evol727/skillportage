@@ -1,0 +1,46 @@
+name: SkillPortage check
+description: Compare project skills with their adapted copies, including scripts and assets.
+inputs:
+  from:
+    description: Source agent ID. Omit from, to and paths to use skillportage.yml
+    default: ''
+  to:
+    description: Comma-separated destination IDs
+    default: ''
+  project:
+    description: Project directory relative to the checkout
+    default: .
+  only:
+    description: Comma-separated source skill names
+    default: ''
+  allow-extra:
+    description: Allow unrelated skills in destination folders
+    default: ''
+  paths:
+    description: One ID=directory override per line, relative to the checkout
+    default: ''
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v6
+      with:
+        node-version: 24
+        package-manager-cache: false
+    - name: Check project skills
+      shell: bash
+      env:
+        SP_FROM: ${{ inputs.from }}
+        SP_TO: ${{ inputs.to }}
+        SP_PROJECT: ${{ inputs.project }}
+        SP_ONLY: ${{ inputs.only }}
+        SP_ALLOW_EXTRA: ${{ inputs.allow-extra }}
+        SP_PATHS: ${{ inputs.paths }}
+      run: |
+        set -euo pipefail
+        tool="$(mktemp -d "$RUNNER_TEMP/skillportage.XXXXXXXX")"
+        mkdir "$tool/scripts"
+        cp "$GITHUB_ACTION_PATH"/package{,-lock}.json "$tool/"
+        cp -R "$GITHUB_ACTION_PATH/src" "$tool/"
+        cp "$GITHUB_ACTION_PATH/scripts/check-action.mjs" "$tool/scripts/"
+        (cd "$tool" && npm ci --ignore-scripts --no-audit --no-fund)
+        node "$tool/scripts/check-action.mjs"

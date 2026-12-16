@@ -13,7 +13,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { service } from '../desktop/service.js'
 import { catalog, discover } from '../desktop/discover.js'
-import { populate } from '../desktop/sample.js'
+import { populate, populateAudit } from '../desktop/sample.js'
 
 function workspace(t, demo = true) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), 'portage-ui-test-'))
@@ -44,6 +44,75 @@ test('clean home does not manufacture agents, state or personal folders', (t) =>
   assert.equal(scan.available.length, Object.keys(catalog).length)
   assert.ok(!existsSync(settings))
   assert.ok(!existsSync(join(home, '.agents')))
+})
+test('desktop audit is read-only, identifies safe fixes and protects edited copies', (t) => {
+  const { api, home, settings, route } = workspace(t)
+  const initial = api.scan()
+  const first = api.audit({ version: initial.version, from: 'claude' })
+  assert.ok(!existsSync(settings))
+  const find = (scan, report, name, target) => {
+    const key = route(scan, name, 'claude', target).source
+    return report.cells.find((r) => r.source === key && r.target === target)
+  }
+  assert.equal(find(initial, first, 'api-review', 'cursor').status, 'conflict')
+  assert.equal(find(initial, first, 'brief', 'gemini').status, 'blocked')
+  assert.equal(find(initial, first, 'brief', 'codex').status, 'create')
+  assert.ok(!JSON.stringify(first).includes('Draft a one-page project brief.'))
+  const routes = [
+    route(initial, 'brief', 'claude', 'codex'),
+    route(initial, 'brief', 'claude', 'cursor'),
+  ]
+  api.commit(api.prepare({ version: initial.version, routes }))
+  const scan = api.scan()
+  const report = () => api.audit({ version: scan.version, from: 'claude' })
+  assert.equal(find(scan, report(), 'brief', 'codex').status, 'same')
+  writeFileSync(join(home, '.claude/skills/brief/new.txt'), 'private contents')
+  writeFileSync(join(home, '.cursor/skills/brief/user.txt'), 'user edits')
+  const changed = report()
+  const update = find(scan, changed, 'brief', 'codex')
+  assert.equal(update.status, 'update')
+  assert.deepEqual(
+    update.diff.map((d) => d.file),
+    ['new.txt'],
+  )
+  assert.equal(find(scan, changed, 'brief', 'cursor').status, 'conflict')
+  assert.ok(!JSON.stringify(changed).includes('private contents'))
+  assert.ok(!existsSync(join(home, '.agents/skills/brief/new.txt')))
+  assert.throws(() => api.audit({ version: initial.version, from: 'claude' }), /Scan changed/)
+  assert.throws(() => api.audit({ version: scan.version, from: 'unknown' }), /personal skills/)
+  const repair = api.prepare({ version: scan.version, routes: [update] })
+  assert.equal(repair.rows[0].status, 'update')
+  assert.ok(api.commit(repair))
+  assert.ok(existsSync(join(home, '.agents/skills/brief/new.txt')))
+  assert.equal(find(scan, report(), 'brief', 'codex').status, 'same')
+})
+test('desktop audit groups shared roots and keeps shared skills out of repairs', (t) => {
+  const { api, home, route } = workspace(t)
+  const scan = api.configure({
+    version: api.scan().version,
+    id: 'other',
+    dir: join(home, '.agents/skills'),
+  })
+  const result = api.audit({ version: scan.version, from: 'codex' })
+  assert.ok(result.shared.some((s) => s.id === 'other' && s.owner === 'codex'))
+  const r = route(scan, 'data-report', 'codex', 'deepseek')
+  assert.equal(
+    result.cells.find((c) => c.source === r.source && c.target === r.target).status,
+    'shared',
+  )
+})
+test('the isolated demo has matches, updates, missing, conflicting and blocked skills', (t) => {
+  const { home, api } = workspace(t)
+  assert.throws(() => populateAudit(home), /isolated/)
+  process.env.SKILLPORTAGE_STATE_DIR = join(home, 'state')
+  populateAudit(home)
+  const { version } = api.scan()
+  const { cells } = api.audit({ version, from: 'claude' })
+  for (const status of ['same', 'update', 'create', 'conflict', 'blocked'])
+    assert.ok(
+      cells.some((c) => c.status === status),
+      status,
+    )
 })
 test('CLI and application traces are independent of the skills folder', (t) => {
   const { home, get } = workspace(t, false)

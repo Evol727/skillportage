@@ -4,6 +4,9 @@ const $ = (id) => document.getElementById(id)
 const modal = $('modal')
 const call = (...args) => window.portage.call(...args)
 let data,
+  audit,
+  auditFilter = '',
+  repairs = new Map(),
   page = 'grid',
   source = '',
   filter = '',
@@ -63,6 +66,12 @@ const word = (k) =>
     edit: t('改动', 'Edit'),
   })[k] || k
 const messages = [
+  ['Scan changed. Refresh and select again.', '技能清单已变化，请重新扫描后再选择。'],
+  ['Choose 1–500 destinations', '每批可预览 1 到 500 项，请缩小选择范围。'],
+  ['Select an agent with personal skills', '请先添加包含个人技能的 Agent。'],
+  ['Duplicate name in source categories', '来源目录中存在同名技能。'],
+  ['Expected a regular SKILL.md file', 'SKILL.md 必须是普通文件。'],
+  ['Description must be 1–1024 characters', '技能描述应为 1 到 1024 个字符。'],
   ['No verified manual-only mapping for ', '无法保留仅手动调用限制，目标为 '],
   [
     'Bundled skill · check plugin tools and runtime dependencies',
@@ -180,6 +189,11 @@ modal.oncancel = (e) => {
 }
 const missing = () => data.agents.filter((a) => ['missing', 'error'].includes(a.status))
 function goto(dest, id = '') {
+  if (dest !== 'audit') {
+    audit = null
+    repairs.clear()
+    auditFilter = ''
+  }
   page = dest
   source = id
   query = ''
@@ -208,10 +222,20 @@ function refresh(first = false) {
       }
       data = next
     }
-    load(next)
+    await load(next)
     if (first) {
+      if (next.smoke) {
+        await inspect('claude')
+        document.body.classList.remove('busy')
+        busy = false
+        const { smokeTest } = await import('./smoke.js')
+        await smokeTest()
+        await call('ready')
+        return
+      }
       const key = JSON.stringify(missing().map((a) => [a.id, a.status, a.dir]))
       if (next.example) {
+        if (next.showAudit) await inspect('claude')
         document.body.classList.remove('busy')
         if (next.showIntro) document.querySelector('tbody .name').click()
         await document.fonts.ready
@@ -225,7 +249,7 @@ function refresh(first = false) {
     } else if (old) toast(t('已重新扫描', 'Scan complete'))
   })
 }
-function load(next) {
+async function load(next) {
   const remap = (k) => {
     const old = data?.skills.find((s) => s.key === k)
     return old && next.skills.find((s) => s.dir === old.dir && s.agent === old.agent)
@@ -245,6 +269,7 @@ function load(next) {
   if (!agent(source)) source = ''
   if (!picks.size) pendingOnly = false
   if (data.agents.every((a) => hidden.has(a.id))) hidden.clear()
+  if (page === 'audit') return inspect(audit?.from)
   render()
 }
 function render() {
@@ -268,6 +293,9 @@ function render() {
     page === 'grid' && !source,
     () => goto('grid'),
     uniqueCount(data.skills),
+  )
+  nav(sidebar, t('一致性检查', 'Consistency'), 'audit', page === 'audit', () =>
+    task(() => inspect(source)),
   )
   nav(
     sidebar,
@@ -323,8 +351,13 @@ function render() {
     t('切换外观', 'Toggle theme'),
   )
   btn(pref, 'mini', 'help', '', help, t('使用说明', 'Help'))
-  const head = clear('header'),
-    heading = div(head, 'grow')
+  const head = clear('header')
+  clear('notice')
+  clear('toolbar')
+  clear('body')
+  clear('actions')
+  if (page === 'audit') return auditView(head)
+  const heading = div(head, 'grow')
   const name =
     page === 'paths'
       ? t('Agent 目录', 'Agent directories')
@@ -359,7 +392,7 @@ function render() {
   const right = div(head, 'header-right')
   btn(right, '', 'refresh', t('重新扫描', 'Scan'), () => refresh())
   btn(right, 'primary', 'plus', t('添加 Agent', 'Add agent'), () => edit())
-  const notice = clear('notice')
+  const notice = $('notice')
   if (page === 'grid' && missing().length) {
     const box = div(notice, 'banner row')
     box.append(icon('warn'))
@@ -375,9 +408,6 @@ function render() {
     )
     btn(box, 'ghost', null, t('指定目录', 'Set folders'), () => missingDialog())
   }
-  clear('toolbar')
-  clear('body')
-  clear('actions')
   if (page === 'grid') grid()
   else paths()
 }
@@ -518,7 +548,7 @@ function edit(existing) {
       modal.close()
       hidden.delete(id)
       localStorage.hiddenAgents = JSON.stringify([...hidden])
-      load(next)
+      await load(next)
       toast(t('已更新目录，未改动技能。', 'Folders updated. No skills changed.'))
     })
   if (existing?.custom)
@@ -865,6 +895,255 @@ function actions() {
     review(false),
   ).disabled = !picks.size
 }
+const personalSources = () => data.agents.filter((a) => a.count && a.status === 'ready')
+const fixable = (cell) => ['create', 'update'].includes(cell.status)
+const fixKey = (cell) => copy(cell.source).name + ':' + cell.target
+const auditLabel = (status) =>
+  ({
+    same: t('一致', 'Match'),
+    create: t('缺失', 'Missing'),
+    update: t('待更新', 'Outdated'),
+    shared: t('共享', 'Shared'),
+    conflict: t('冲突', 'Conflict'),
+    blocked: t('受阻', 'Blocked'),
+  })[status]
+
+async function inspect(id) {
+  const options = personalSources()
+  const from = options.find((a) => a.id === id) || options.sort((a, b) => b.count - a.count)[0]
+  repairs.clear()
+  auditFilter = ''
+  audit = null
+  if (from) {
+    try {
+      audit = await call('audit', { version: data.version, from: from.id })
+    } catch (error) {
+      goto('grid')
+      throw error
+    }
+  }
+  goto('audit')
+}
+function auditView(head) {
+  const heading = div(head, 'grow')
+  el(heading, 'h1', '', t('一致性检查', 'Consistency check'))
+  el(
+    heading,
+    'p',
+    'truncate',
+    t(
+      '对照来源适配后的内容，点击状态查看文件差异。',
+      'Compare adapted copies. Click a status to inspect files.',
+    ),
+  )
+  const right = div(head, 'header-right')
+  btn(right, '', 'refresh', t('重新检查', 'Recheck'), () => refresh())
+  if (!audit) return empty($('body'))
+  const tools = div($('toolbar'), 'tools')
+  span(tools, 'muted', t('对照来源', 'Source'))
+  tools.append(badge(agent(audit.from)))
+  const sources = personalSources().map((a) => [a.id, a.label + ' · ' + a.count])
+  select(
+    tools,
+    sources,
+    audit.from,
+    (id) => task(() => inspect(id)),
+    t('对照来源', 'Source'),
+  ).title = agent(audit.from).dir
+  const search = div($('toolbar'), 'search')
+  search.append(icon('search'))
+  const input = el(search, 'input')
+  input.type = 'search'
+  input.value = query
+  input.placeholder = t('搜索来源技能', 'Search source skills')
+  input.setAttribute('aria-label', input.placeholder)
+  input.oninput = () => {
+    query = input.value
+    auditTable(false)
+  }
+  if (audit.shared.length) {
+    const pairs = audit.shared.map((s) => agent(s.id).label + ' / ' + agent(s.owner).label)
+    div(
+      $('notice'),
+      'muted',
+      t('共用目录，仅检查一次 · ', 'Shared folders checked once · ') + pairs.join(', '),
+    )
+  }
+  const counts = div($('notice'), 'audit-counts')
+  for (const key of ['', 'same', 'create', 'update', 'conflict', 'blocked', 'shared']) {
+    const n = key ? audit.cells.filter((c) => c.status === key).length : audit.cells.length
+    if (key && !n) continue
+    const b = btn(counts, 'stat ' + key, null, key ? auditLabel(key) : t('全部', 'All'), () => {
+      auditFilter = key
+      auditTable(false)
+    })
+    b.dataset.kind = key
+    el(b, 'strong', '', n)
+  }
+  auditTable(false)
+}
+function auditTable(keep = true) {
+  const root = $('body'),
+    top = root.scrollTop,
+    x = root.scrollLeft
+  root.replaceChildren()
+  for (const b of document.querySelectorAll('.stat'))
+    b.setAttribute('aria-pressed', String(b.dataset.kind === auditFilter))
+  const matches = (c) => !auditFilter || c.status === auditFilter
+  const skills = new Map(data.skills.map((s) => [s.key, s]))
+  const q = query.trim().toLowerCase()
+  const rows = [...Map.groupBy(audit.cells, (c) => c.source)].filter(
+    ([key, cells]) => skills.get(key).name.toLowerCase().includes(q) && cells.some(matches),
+  )
+  const visible = rows.flatMap(([, cells]) => cells.filter((c) => matches(c) && fixable(c)))
+  function toggle(cells) {
+    const all = cells.every((c) => repairs.has(fixKey(c)))
+    if (!all && new Set([...repairs.keys(), ...cells.map(fixKey)]).size > 500) {
+      toast(local('Choose 1–500 destinations'))
+      return auditTable()
+    }
+    for (const c of cells) {
+      if (all) repairs.delete(fixKey(c))
+      else repairs.set(fixKey(c), { source: c.source, target: c.target })
+    }
+    auditTable()
+  }
+  const bar = clear('actions')
+  const all = visible.length && visible.every((c) => repairs.has(fixKey(c)))
+  btn(
+    bar,
+    'ghost link',
+    all ? 'close' : 'check',
+    all ? t('取消本页选择', 'Deselect visible') : t('选择可修复项', 'Select fixable'),
+    () => toggle(visible),
+  ).disabled = !visible.length
+  const right = div(bar, 'row')
+  if (repairs.size)
+    btn(right, 'ghost', null, t('清空', 'Clear'), () => {
+      repairs.clear()
+      auditTable()
+    })
+  else
+    span(
+      right,
+      'muted',
+      t('仅缺失和待更新项可修复', 'Only missing and outdated copies can be fixed'),
+    )
+  btn(right, 'primary', 'sync', t('预览修复', 'Preview fixes') + '  (' + repairs.size + ')', () =>
+    review(false, true),
+  ).disabled = !repairs.size
+  if (!rows.length) {
+    const box = div(root, 'blank')
+    box.append(icon('audit'))
+    el(
+      box,
+      'h2',
+      '',
+      audit.targets.length
+        ? t('没有匹配的技能', 'No matching skills')
+        : t('还没有独立的目标目录', 'No separate destinations yet'),
+    )
+    if (!audit.targets.length)
+      btn(box, '', 'folder', t('管理 Agent 目录', 'Manage folders'), () => goto('paths'))
+    return
+  }
+  const tbl = el(root, 'table', 'audit-table')
+  const cols = el(tbl, 'colgroup')
+  el(cols, 'col', 'first')
+  for (const id of audit.targets) el(cols, 'col', 'audit-col')
+  const head = el(el(tbl, 'thead'), 'tr')
+  const sourceCell = el(head, 'th')
+  div(sourceCell, 'row', t('来源技能', 'Source skills') + ' · ' + rows.length)
+  div(sourceCell, 'skill-meta', agent(audit.from).label)
+  for (const id of audit.targets) {
+    const a = agent(id)
+    const subset = visible.filter((c) => c.target === id)
+    const b = btn(
+      el(head, 'th'),
+      'column',
+      null,
+      '',
+      () => toggle(subset),
+      a.label + ' · ' + t('切换本列可修复项', 'Toggle fixable copies') + ' · ' + a.dir,
+    )
+    b.disabled = !subset.length
+    b.append(badge(a))
+    span(b, id === 'deepseek' ? 'harness-name' : 'truncate', a.label)
+  }
+  const body = el(tbl, 'tbody')
+  for (const [key, cells] of rows) {
+    const s = skills.get(key)
+    const tr = el(body, 'tr')
+    const td = el(tr, 'td')
+    const name = div(td, 'truncate', s.name)
+    name.title = s.dir
+    const blurb = div(td, 'skill-meta truncate', s.description || word(s.kind))
+    blurb.title = s.description || ''
+    for (const c of cells) {
+      const label = auditLabel(c.status)
+      const desc = s.name + ' → ' + agent(c.target).label + ' · ' + label
+      const cell = div(el(tr, 'td'), 'audit-cell' + (matches(c) ? '' : ' dim'))
+      if (fixable(c)) {
+        const box = el(cell, 'input')
+        box.type = 'checkbox'
+        box.checked = repairs.has(fixKey(c))
+        box.disabled = !matches(c)
+        box.setAttribute('aria-label', t('选择修复 ', 'Select fix ') + desc)
+        box.onchange = () => toggle([c])
+      }
+      const b = btn(cell, 'result ' + c.status, null, label, () => auditDetail(c, toggle), desc)
+      if (!fixable(c))
+        b.prepend(
+          icon({ same: 'check', conflict: 'warn', blocked: 'close', shared: 'layers' }[c.status]),
+        )
+    }
+  }
+  root.scrollTop = keep ? top : 0
+  root.scrollLeft = keep ? x : 0
+}
+function auditDetail(c, toggle) {
+  const s = copy(c.source)
+  const { body, foot } = popup(s.name + ' · ' + auditLabel(c.status), true)
+  for (const [a, file] of [
+    [agent(s.agent), s.dir],
+    [agent(c.target), c.dest],
+  ]) {
+    const box = div(body, 'review')
+    const line = div(box, 'row')
+    line.append(badge(a))
+    el(line, 'h3', '', a.label)
+    span(line, 'muted', a.id === s.agent ? t('来源', 'Source') : t('目标', 'Destination'))
+    div(box, 'pathline', file)
+  }
+  for (const note of c.notes) div(body, 'notice', local(note))
+  if (c.diff.length) {
+    el(body, 'h3', 'copies-title', t('目标文件差异', 'Destination changes') + ' · ' + c.diff.length)
+    for (const f of c.diff)
+      div(
+        body,
+        'pathline',
+        word(f.kind) + '  ' + f.file + '  ' + f.size + ' B' + (f.mode ? ' ' + f.mode : ''),
+      )
+  } else if (c.status === 'same')
+    el(
+      body,
+      'p',
+      '',
+      t('目标与适配后的技能及附件一致。', 'Skill and attachments match the adapted source.'),
+    )
+  btn(foot, '', null, t('关闭', 'Close'), () => modal.close())
+  if (fixable(c))
+    btn(
+      foot,
+      'primary',
+      null,
+      repairs.has(fixKey(c)) ? t('取消选择', 'Deselect') : t('选择修复', 'Select fix'),
+      () => {
+        toggle([c])
+        modal.close()
+      },
+    )
+}
 function detail({ s, all, intro }) {
   const { body, foot } = popup(s.name, true)
   const panel = el(body, 'section', 'overview')
@@ -953,11 +1232,16 @@ function detail({ s, all, intro }) {
     )
   btn(foot, 'primary', null, t('关闭', 'Done'), () => modal.close())
 }
-function review(undo) {
+function review(undo, repair = false) {
   task(async () => {
-    const plan = await call('prepare', { version: data.version, routes: [...picks.values()], undo })
+    const queue = repair ? repairs : picks
+    const plan = await call('prepare', { version: data.version, routes: [...queue.values()], undo })
     const { body, foot } = popup(
-      undo ? t('撤销上次同步', 'Undo last batch') : t('同步预览', 'Review sync'),
+      undo
+        ? t('撤销上次同步', 'Undo last batch')
+        : repair
+          ? t('修复预览', 'Review fixes')
+          : t('同步预览', 'Review sync'),
       true,
     )
     const issues = plan.rows.filter((r) => ['blocked', 'conflict'].includes(r.status))
@@ -1020,11 +1304,12 @@ function review(undo) {
     }
     if (issues.length && !undo)
       btn(foot, 'ghost link', null, t('移除受阻项', 'Remove blocked'), () => {
-        for (const r of issues) picks.delete(r.name + ':' + r.target)
+        for (const r of issues) queue.delete(r.name + ':' + r.target)
         modal.close()
         pendingOnly = false
-        table(true)
-        if (picks.size) review(false)
+        if (repair) auditTable()
+        else table(true)
+        if (queue.size) review(false, repair)
       })
     div(foot, 'grow')
     btn(foot, '', null, t('返回', 'Back'), () => modal.close())
@@ -1032,19 +1317,26 @@ function review(undo) {
       foot,
       'primary',
       null,
-      (undo ? t('确认撤销', 'Undo') : t('确认安装', 'Install')) + '  (' + changes.length + ')',
+      (undo
+        ? t('确认撤销', 'Undo')
+        : repair
+          ? t('确认修复', 'Apply fixes')
+          : t('确认安装', 'Install')) +
+        '  (' +
+        changes.length +
+        ')',
       () =>
         task(async () => {
           await call('commit', { token: plan.token })
           modal.close()
-          picks.clear()
+          queue.clear()
           pendingOnly = false
           toast(
             undo
               ? t('已撤销上次同步', 'Last sync undone')
               : t('同步完成，共 ' + changes.length + ' 项。', changes.length + ' changes applied.'),
           )
-          load(await call('scan'))
+          await load(await call('scan'))
         }),
     ).disabled = !plan.canApply
   })
@@ -1052,6 +1344,13 @@ function review(undo) {
 function help() {
   const { body, foot } = popup(t('如何同步技能', 'How to sync'))
   for (const [title, content] of [
+    [
+      t('一致性检查', 'Consistency check'),
+      t(
+        '选择个人技能来源，对照各目标的适配结果。点状态查看文件差异，勾选缺失或待更新项后可预览修复。冲突项需手动核对。',
+        'Compare a personal source with each expected adaptation. Click a status to inspect files. Select missing or outdated copies to preview fixes. Review conflicts manually.',
+      ),
+    ],
     [
       t('1 · 找到来源', '1 · Find a source'),
       t(

@@ -1,6 +1,9 @@
 // The demo profile never enumerates the user's own folders or PATH.
 import fs from 'node:fs'
 import path from 'node:path'
+import { directories } from '../src/agents.js'
+import { apply, history, stateDir } from '../src/history.js'
+import { plan } from '../src/plan.js'
 
 export function populate(home, language) {
   for (const root of [
@@ -62,4 +65,38 @@ export function populate(home, language) {
   put('.config/opencode/skills', 'release-notes', 'Draft release notes.')
   put('.hermes/skills', 'summarize', 'Summarize the main ideas.')
   put('.copilot/skills', 'test-plan', 'Prioritize tests for a proposed change.')
+}
+
+// Populate a disposable demo history so a real managed update is available to preview.
+export function populateAudit(home) {
+  if (stateDir() !== path.join(home, 'state')) throw Error('Expected isolated demo history')
+  const dirs = directories(home)
+  dirs.set('copilot', path.join(home, '.copilot/skills'))
+  dirs.set('opencode', path.join(home, '.config/opencode/skills'))
+  const source = dirs.get('claude')
+  for (const [name, description] of [
+    ['changelog', 'Summarize release changes.'],
+    ['accessibility', 'Check keyboard navigation and contrast.'],
+    ['onboarding', 'Guide contributors through local setup.'],
+    ['pr-summary', 'Write a summary of the current changes.'],
+    ['qa-checklist', 'Prepare a release checklist.'],
+  ]) {
+    fs.mkdirSync(path.join(source, name))
+    fs.writeFileSync(
+      path.join(source, name, 'SKILL.md'),
+      '---\nname: ' + name + '\ndescription: ' + description + '\n---\n\n' + description + '\n',
+    )
+  }
+  const template = path.join(source, 'changelog', 'template.md')
+  fs.writeFileSync(template, '## Changes\n')
+  const batch = (to, only) => {
+    const state = history()
+    apply(plan(dirs, 'claude', to, only, state.managed), state)
+  }
+  batch(['codex', 'copilot', 'opencode'], ['changelog', 'doc-writer', 'pr-summary', 'onboarding'])
+  batch(['codex', 'cursor'], ['brief', 'accessibility', 'qa-checklist'])
+  batch(['gemini', 'hermes', 'deepseek'], ['api-review', 'accessibility', 'pr-summary'])
+  fs.appendFileSync(template, '## Breaking changes\n')
+  fs.appendFileSync(path.join(source, 'qa-checklist/SKILL.md'), 'Check the upgrade path.\n')
+  batch(['cursor', 'gemini', 'hermes'], ['changelog', 'doc-writer', 'onboarding'])
 }

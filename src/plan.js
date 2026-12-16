@@ -30,27 +30,42 @@ export function select(dirs, from, to) {
 }
 
 export function plan(dirs, from, to, only, managed = {}) {
+  return [...compare(dirs, from, to, only, managed)]
+}
+
+// Checks consume one pair at a time so CI doesn't retain every binary attachment.
+export function* compare(dirs, from, to, only, managed, includeExtras = false) {
   const targets = select(dirs, from, to)
   const all = inventory(dirs.get(from), from)
   const selected = only.length ? all.filter((s) => only.includes(s.name)) : all
-  for (const name of only)
-    if (!selected.some((s) => s.name === name)) throw Error('Skill not found: ' + name)
+  const sources = Map.groupBy(selected, (s) => s.name)
+  for (const name of only) if (!sources.has(name)) throw Error('Skill not found: ' + name)
   if (!selected.length) throw Error('No skills in ' + dirs.get(from) + '. Try scan or --path')
-  const rows = []
+  const destinations = new Map()
+  for (const target of targets) {
+    try {
+      checkTarget(dirs.get(target))
+      const entries = inventory(dirs.get(target), target)
+      destinations.set(target, { skills: Map.groupBy(entries, (s) => s.name) })
+    } catch (error) {
+      destinations.set(target, { error })
+    }
+  }
   for (const skill of selected) {
     const { name, dir } = skill
+    let original
     for (const target of targets) {
       const dest = path.join(dirs.get(target), name)
       const row = { name, from, target, dest, source: dir, notes: [], status: 'blocked' }
-      rows.push(row)
       try {
         if (skill.error) throw Error(skill.error)
         checkName(name)
-        checkTarget(dirs.get(target))
-        if (selected.filter((s) => s.name === name).length > 1)
-          throw Error('Duplicate name in source categories')
+        const { error, skills } = destinations.get(target)
+        if (error) throw error
+        if (sources.get(name).length > 1) throw Error('Duplicate name in source categories')
         row.flat = skill.flat
-        row.original = readSource(dir, skill.flat)
+        original ??= readSource(dir, skill.flat)
+        row.original = original
         if (skill.flat) row.notes.push('Single Markdown file → SKILL.md')
         row.after = adapt(row.original, name, from, target, row.notes)
         if (
@@ -65,9 +80,15 @@ export function plan(dirs, from, to, only, managed = {}) {
         row.before = readTree(dest)
         const current = hash(row.before)
         const previous = Object.hasOwn(managed, dest) && managed[dest]
-        if (target === 'deepseek' && stat(dest + '.md')) {
+        const other = skills.get(name)?.find((s) => s.dir !== dest)
+        if (other || (target === 'deepseek' && stat(dest + '.md'))) {
           row.status = 'conflict'
-          row.notes.unshift('Same name in a DeepSeek Markdown file')
+          row.collision = true
+          row.notes.unshift(
+            other && !other.flat
+              ? 'Same name in another skill location: ' + other.dir
+              : 'Same name in a DeepSeek Markdown file',
+          )
         } else if (current === hash(row.after)) row.status = 'same'
         else if (!row.before && !previous) row.status = 'create'
         else if (previous && current === previous.hash && dir === previous.source)
@@ -81,12 +102,51 @@ export function plan(dirs, from, to, only, managed = {}) {
       } catch (e) {
         row.notes.unshift(e.message)
       }
+      yield row
     }
   }
-  return rows
+  if (includeExtras && !only.length) {
+    for (const [target, { skills }] of destinations) {
+      if (!skills) continue
+      for (const [name, entries] of skills) {
+        if (sources.has(name)) continue
+        for (const entry of entries)
+          yield {
+            name,
+            from,
+            target,
+            dest: entry.dir,
+            status: entry.error ? 'blocked' : 'extra',
+            notes: [entry.error || 'Only in destination'],
+          }
+      }
+    }
+  }
 }
 
-function changes(first, second) {
+export function check(dirs, from, to, only = [], allowExtra = false) {
+  const rows = []
+  for (const row of compare(dirs, from, to, only, {}, !allowExtra)) {
+    const { name, target, dest, status, before, after } = row
+    const result = { name, from, target, dest, status, diff: [] }
+    if (status === 'blocked' || status === 'extra' || row.collision) {
+      result.notes = [row.notes[0]]
+    } else if (status !== 'same') {
+      result.status = before ? 'changed' : 'missing'
+      result.diff = fileChanges(row)
+    }
+    rows.push(result)
+  }
+  const issues = rows.filter((r) => r.status !== 'same').length
+  return { command: 'check', applied: false, issues, rows }
+}
+
+export function fileChanges({ before, after, status }) {
+  if (['blocked', 'same'].includes(status)) return []
+  return changes(before, after, false).filter((f) => f.kind !== 'same')
+}
+
+function changes(first, second, withLines = true) {
   const keys = [...new Set([...(first?.keys() || []), ...(second?.keys() || [])])].sort()
   return keys.map((file) => {
     const a = first?.get(file),
@@ -101,6 +161,7 @@ function changes(first, second) {
     const item = { file, kind, size: b?.data.length ?? a.data.length }
     if (kind === 'same') return item
     if (b && a && a.exec !== b.exec) item.mode = b.exec ? '+x' : '-x'
+    if (!withLines) return item
     if (
       !/\.(md|yaml|yml|txt|json|js|sh|py|ts|toml)$/i.test(file) ||
       [a, b].some((f) => f && (f.data.length > 32768 || f.data.includes(0)))

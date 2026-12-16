@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { join, relative } from 'node:path'
 import { tmpdir } from 'node:os'
 import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
-import { populate } from './sample.js'
+import { populate, populateAudit } from './sample.js'
 
 const url = new URL('./index.html', import.meta.url).href
 let win,
@@ -23,7 +23,8 @@ if (smoke || sample) {
   sandbox = mkdtempSync(join(realpathSync(tmpdir()), 'portage-check-'))
   app.setPath('userData', sandbox)
   process.env.SKILLPORTAGE_STATE_DIR = join(sandbox, 'state')
-  if (sample) populate(sandbox, example)
+  populate(sandbox, example)
+  if (!example || process.argv.includes('--show-audit')) populateAudit(sandbox)
   if (smoke || example) setTimeout(() => app.exit(2), 25000).unref()
 }
 function request(action, payload) {
@@ -80,7 +81,7 @@ else {
           sandbox: true,
           webSecurity: true,
           webviewTag: false,
-          backgroundThrottling: !example,
+          backgroundThrottling: !example && !smoke,
         },
       })
       win.setMenu(null)
@@ -113,13 +114,15 @@ else {
             if (smoke) app.exit(0)
             return {}
           }
-          if (!['scan', 'configure', 'prepare', 'commit'].includes(action))
+          if (!['scan', 'configure', 'audit', 'prepare', 'commit'].includes(action))
             throw Error('Unsupported command')
           const value = await request(action, payload)
           if (['scan', 'configure'].includes(action)) value.appVersion = app.getVersion()
+          if (smoke && action === 'scan') value.smoke = true
           if (example && action === 'scan') {
             value.example = example
             value.showIntro = process.argv.includes('--show-intro')
+            value.showAudit = process.argv.includes('--show-audit')
             for (const skill of value.skills)
               skill.demoPath = join('~', relative(sandbox, skill.dir))
           }

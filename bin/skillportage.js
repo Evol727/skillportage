@@ -3,8 +3,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { parseArgs, stripVTControlCharacters } from 'node:util'
 import { directories } from '../src/agents.js'
+import { initProject, route } from '../src/project.js'
 import { inventory, contains } from '../src/files.js'
-import { plan, summary } from '../src/plan.js'
+import { check, plan, summary } from '../src/plan.js'
 import { apply, history, undoPlan, stateDir } from '../src/history.js'
 import { demo, report } from '../src/report.js'
 
@@ -13,20 +14,25 @@ const help = `SkillPortage · Local agent skill sync
   skillportage demo [--html demo.html]       Try a disposable example
   skillportage agents [--project DIR]        List presets and resolved directories
   skillportage scan [--project DIR]          Discover installed skills
+  skillportage init [--project DIR]          Create skillportage.yml in the project
+  skillportage check                        Read the project's skillportage.yml
+  skillportage check --project . --from codex --to claude,cursor
+                                            Read-only. Exit 2 on differences or blockers
   skillportage plan --from claude --to codex,cursor [--html review.html]
   skillportage sync --from claude --to codex,cursor --only my-skill --apply
   skillportage undo [--apply]                Preview or undo the last batch across scopes
 
   --path ID=DIR     Override a skills root or register a custom one (repeatable)
   --project DIR     Use project paths instead of personal paths
+                    Omit --from, --to and --path to use project config for check/plan/sync
   --only A,B        Limit source skills by name
+  --allow-extra     Check selected source skills, permit unrelated destination skills
   --html FILE       Write an offline review to a NEW file (may contain private text)
   --json            Machine-readable summary
   --apply           Commit sync or undo. Without this, skill directories stay unchanged
   --version         Show version
 `
 
-const list = (s) => (s === undefined ? [] : s.split(',').map((v) => v.trim()))
 const log = (s) =>
   console.log(stripVTControlCharacters(String(s)).replace(/[\x00-\x08\x0b-\x1f\x7f]/g, ''))
 
@@ -43,6 +49,7 @@ function main() {
       path: { ...string, multiple: true },
       html: string,
       apply: bool,
+      'allow-extra': bool,
       json: bool,
       help: { ...bool, short: 'h' },
       version: bool,
@@ -57,6 +64,8 @@ function main() {
     scan: ['project', 'path'],
     agents: ['project', 'path'],
     demo: ['html'],
+    init: ['from', 'to', 'only', 'project', 'allow-extra'],
+    check: ['from', 'to', 'only', 'project', 'path', 'allow-extra'],
     plan: ['from', 'to', 'only', 'project', 'path', 'html'],
     sync: ['from', 'to', 'only', 'project', 'path', 'html', 'apply'],
     undo: ['html', 'apply'],
@@ -68,8 +77,12 @@ function main() {
     if (typeof val === 'string' && (!val.trim() || val.startsWith('--')))
       throw Error('Missing value for --' + key)
   }
-  const dirs = directories(v.project, v.path)
+  if (command === 'init') {
+    const file = initProject(v.project, v)
+    return log(v.json ? JSON.stringify({ command, file }) : 'Created ' + file)
+  }
   if (command === 'scan' || command === 'agents') {
+    const dirs = directories(v.project, v.path)
     const output = []
     for (const [agent, root] of dirs) {
       const entry = { agent, root }
@@ -89,13 +102,39 @@ function main() {
       log(e.agent.padEnd(15) + e.root + (e.skills ? '  ·  ' + e.skills.join(', ') : e.error || ''))
     return
   }
+  const { dirs, from, to, only, allowExtra } = ['check', 'plan', 'sync'].includes(command)
+    ? route(v)
+    : {}
+  if (command === 'check') {
+    const result = check(dirs, from, to, only, allowExtra)
+    if (result.issues) process.exitCode = 2
+    if (v.json) return log(JSON.stringify(result))
+    for (const r of result.rows) {
+      if (r.status === 'same') continue
+      log(
+        r.status.toUpperCase().padEnd(10) +
+          r.name +
+          '  ' +
+          r.from +
+          ' → ' +
+          r.target +
+          '  ' +
+          r.dest,
+      )
+      for (const note of r.notes || []) log('           ' + note)
+      for (const f of r.diff)
+        log('           ' + f.kind.padEnd(7) + f.file + (f.mode ? '  ' + f.mode : ''))
+    }
+    log('Checked ' + result.rows.length + ' · issues ' + result.issues + ' · no changes written.')
+    return
+  }
   const sample = command === 'demo'
   const state = sample ? null : history()
   const { rows, previous } = sample
     ? { rows: demo() }
     : command === 'undo'
       ? undoPlan(state)
-      : { rows: plan(dirs, v.from, list(v.to), list(v.only), state.managed) }
+      : { rows: plan(dirs, from, to, only, state.managed) }
   const html = v.html || (sample && 'skillportage-demo.html')
   const result = { command, applied: false, rows: summary(rows) }
   if (html) {

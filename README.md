@@ -1,14 +1,72 @@
 # SkillPortage
 
-**See which skills live in each agent. Pick where they go next.**
+**Check skills and attachments across agents, preview adaptations, sync and undo.** [Project checks and GitHub Actions](#check-project-skills)
 
-[中文说明](README.zh-CN.md) · [Download interactive demo](https://github.com/Evol727/skillportage/releases/download/v0.2.2/SkillPortage-Demo.html) · [Releases](https://github.com/Evol727/skillportage/releases) · [Report an adapter issue](https://github.com/Evol727/skillportage/issues/new?template=compatibility.md)
+[中文说明](README.zh-CN.md) · [Download interactive demo](https://github.com/Evol727/skillportage/releases/download/v0.3.0/SkillPortage-Demo.html) · [Releases](https://github.com/Evol727/skillportage/releases) · [Report an adapter issue](https://github.com/Evol727/skillportage/issues/new?template=compatibility.md)
 
-**[Download Windows x64 portable](https://github.com/Evol727/skillportage/releases/download/v0.2.2/SkillPortage-Windows-x64.zip)** · [CLI](#try-it-in-a-minute) · [Checksums](https://github.com/Evol727/skillportage/releases/download/v0.2.2/SHA256SUMS.txt)
+**[Download Windows x64 portable](https://github.com/Evol727/skillportage/releases/download/v0.3.0/SkillPortage-Windows-x64.zip)** · [CLI](#try-it-in-a-minute) · [Checksums](https://github.com/Evol727/skillportage/releases/download/v0.3.0/SHA256SUMS.txt)
 
-![SkillPortage desktop with five changes queued in a sample profile](docs/desktop-en.png)
+![Check adapted skills across agents in a demo profile](docs/audit-en.png)
+
+Open **Consistency** on Windows and choose a personal skill source. Click a status to inspect paths, adaptation notes and file changes. Filter by status, select missing or outdated copies and choose **Preview fixes**. Confirm only after reviewing the files. Edited or differing unmanaged copies stay protected. The check covers the selected personal source and groups targets sharing a folder. Browse destination-only skills in **All skills**.
+
+## Check project skills
+
+With Node.js 22+ and npm, run these commands in the repository you want to check.
+
+```sh
+npm install -g https://github.com/Evol727/skillportage/releases/download/v0.3.0/skillportage-0.3.0.tgz
+skillportage init --from codex --to claude,cursor
+skillportage check
+```
+
+This compares the expected adaptations of `.agents/skills/` with `.claude/skills/` and `.cursor/skills/`. A correctly translated manual invocation policy passes. Editing only `assets/template.md` fails. Checks include scripts, references, binary assets, empty directories and POSIX executable bits. They read no sync history, write no files and run no skill code. Verify actual activation in each client.
+
+- Exit `0` means all selected copies match. Exit `2` covers missing, changed, extra, conflicting or blocked skills. Exit `1` indicates a usage or runtime error, including an empty source.
+- By default both inventories must match. Use `--allow-extra` for destination-specific skills or `--only brief,triage` to check a subset. Both still flag unexpected files inside selected skills.
+- `--json` includes per-target status and file differences without file bodies. The actions `add`, `edit` and `remove` describe how the destination would need to change. Review with `plan` using the same paths before running `sync --apply`. Sync copies real directories without symlinks and leaves destination-only skills in place.
+
+### Share one project configuration
+
+`init` creates a new `skillportage.yml` and refuses to overwrite it. This example checks two skills and allows agent-specific additions.
+
+```yaml
+from: codex
+to: [claude, cursor]
+only: [brief, triage]
+allow-extra: true
+paths:
+  codex: .agents/skills
+```
+
+Only `from` and `to` are required. The optional `paths` mapping overrides presets or adds IDs using folders inside the project. Commit the file so everyone can run `skillportage check`, `skillportage plan` and `skillportage sync --apply`. Review the configuration and source before applying, especially in a third-party checkout. Different unmanaged copies stay protected, including files checked out from Git.
+
+The CLI looks in the current directory or in `--project DIR`. Pass `--only` to narrow a configured selection. Supplying `--from`, `--to` or `--path` bypasses the file and requires a complete route, e.g. `skillportage check --project . --from codex --to claude,cursor`.
+
+### GitHub Actions
+
+Commit this workflow as `.github/workflows/skills.yml` alongside `skillportage.yml`. Differences fail the check.
+
+```yaml
+name: Check agent skills
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  skills:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: Evol727/skillportage@v0.3.0
+```
+
+The action defaults to the checkout root. Optional inputs include `project`, `only` and `allow-extra`. To bypass the file, set `from`, `to` and optionally `paths` (one `ID=directory` per line, relative to the checkout). All paths must stay inside the checkout. The action installs its locked dependencies in a temporary directory and reports differences in error annotations. See the [test workflow](.github/workflows/test.yml) for local usage.
 
 ## Windows desktop
+
+![SkillPortage desktop with five changes queued in a sample profile](docs/desktop-en.png)
 
 Extract the **entire ZIP**, open the **SkillPortage** folder and double-click **SkillPortage.exe**. Keep its runtime files alongside it. This build is unsigned. Check the release source and SHA-256 before running. The example above uses synthetic data.
 
@@ -55,16 +113,16 @@ A blocked row pauses the **whole batch**. Select only the reviewed targets to co
 
 ## Try it in a minute
 
-Download the [HTML demo](https://github.com/Evol727/skillportage/releases/download/v0.2.2/SkillPortage-Demo.html) and open it locally. No installation required. Filter **Conflict** to see an edit that would be lost, then **Blocked** to see why a conversion stops.
+Download the [HTML demo](https://github.com/Evol727/skillportage/releases/download/v0.3.0/SkillPortage-Demo.html) and open it locally. No installation required. Filter **Conflict** to see an edit that would be lost, then **Blocked** to see why a conversion stops.
 
 For the CLI, use Node.js 22+ and npm. The release tarball includes both runtime dependencies.
 
 ```sh
-npm install -g https://github.com/Evol727/skillportage/releases/download/v0.2.2/skillportage-0.2.2.tgz
+npm install -g https://github.com/Evol727/skillportage/releases/download/v0.3.0/skillportage-0.3.0.tgz
 skillportage demo
 ```
 
-Open `skillportage-demo.html`. This command uses synthetic data in a temporary folder. To work offline, download the tarball once and run `npm install -g --offline ./skillportage-0.2.2.tgz`.
+Open `skillportage-demo.html`. This command uses synthetic data in a temporary folder. To work offline, download the tarball once and run `npm install -g --offline ./skillportage-0.3.0.tgz`.
 
 <details>
 <summary>Run from a source checkout without global installation</summary>
@@ -133,7 +191,7 @@ Paths and policies are informed by the [Agent Skills specification](https://agen
 - Backups live in `~/.skillportage` or `SKILLPORTAGE_STATE_DIR`. Keep this directory private, trusted and outside skill trees. Undo follows the latest batch across projects sharing that state. Backups remain on disk after undo.
 - Each replacement uses a staging folder. Ordinary failures trigger rollback. Power loss or simultaneous external edits can require manual repair. If a lock remains, stop other runs, preserve history and any hidden staging directories, inspect the last snapshot and compare destinations before clearing the stale lock.
 - Links, junctions, hard-linked files, several common secret filenames, skills above 32 MiB or 1,000 entries and nesting deeper than 16 are rejected. This is not a secret scanner. Only use trusted local skills. Reports can include absolute paths, instructions and source text. Keep them private.
-- Exit codes are `0` for success, `1` for usage or runtime errors, and `2` for a conflicting or blocked batch. The synthetic demo succeeds with intentional conflicts.
+- Exit codes are `0` for success, `1` for usage or runtime errors, and `2` for a conflicting or blocked batch or differences detected by `check`. The synthetic demo succeeds with intentional conflicts.
 
 ## Contribute
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0 · 2026-12-16
+
+- Inspect a personal skill source across desktop agents, filter by status and preview a batch of missing or outdated copies. Review paths and per-file differences before any changes.
+- Generate a shared `skillportage.yml` with `init` and use it for local checks, previews, sync and CI.
+- Check adapted project skills and their attachments without reading local sync history. Report missing, changed, extra, conflicting and blocked copies in the CLI or JSON.
+- Run the same checks in a reusable GitHub Action and fail CI on differences.
+- Flag misplaced and incorrectly capitalized `SKILL.md` files even on case-insensitive filesystems.
+- Prevent duplicate installs when another category already contains the destination name. Block Claude's reserved `anthropic-skills` directory.
+
 ## 0.2.2 · 2026-12-15
 
 - Open a skill overview from the matrix and search by purpose or usage guidance.
