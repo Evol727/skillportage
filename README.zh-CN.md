@@ -2,20 +2,49 @@
 
 **跨 Agent 检查技能和附件，预览适配差异，再同步或撤销。** [项目检查与 GitHub Actions](#项目一致性检查)
 
-[English](README.md) · [下载交互式演示](https://github.com/Evol727/skillportage/releases/download/v0.3.0/SkillPortage-Demo.html) · [版本发布](https://github.com/Evol727/skillportage/releases) · [反馈适配问题](https://github.com/Evol727/skillportage/issues/new?template=compatibility.md)
+[English](README.md) · [下载交互式演示](https://github.com/Evol727/skillportage/releases/download/v0.4.0/SkillPortage-Demo.html) · [版本发布](https://github.com/Evol727/skillportage/releases) · [反馈适配问题](https://github.com/Evol727/skillportage/issues/new?template=compatibility.md)
 
-**[下载 Windows x64 免安装版](https://github.com/Evol727/skillportage/releases/download/v0.3.0/SkillPortage-Windows-x64.zip)** · [校验文件](https://github.com/Evol727/skillportage/releases/download/v0.3.0/SHA256SUMS.txt)
+**[下载 Windows x64 免安装版](https://github.com/Evol727/skillportage/releases/download/v0.4.0/SkillPortage-Windows-x64.zip)** · [校验文件](https://github.com/Evol727/skillportage/releases/download/v0.4.0/SHA256SUMS.txt)
 
 ![一致性检查按来源比较每个目标的技能和附件](docs/audit-zh.png)
 
-在 Windows 桌面版左侧打开**一致性检查**，选择含有个人技能的来源。点状态查看路径、转换提示和差异文件。点顶部的状态筛选，勾选缺失或待更新项，点**预览修复**，核对后再确认。已修改或未托管的不同副本会标为冲突。检查只覆盖所选来源的个人技能，独立目标列按目录合并，目标专属技能可在「全部技能」查看。
+在 Windows 桌面版左侧打开**一致性检查**，选择个人技能来源，或点**打开项目**读取 `skillportage.yml`。点状态查看路径、转换提示和文件差异。勾选缺失或待更新项，点**预览修复**，核对后再确认。冲突项需逐个处理。
+
+## 项目同步与冲突处理
+
+- 在桌面端点「打开项目」，选择含 `skillportage.yml` 的目录。若配置不存在，可确认创建默认配置。项目与个人目录可随时切换。
+- 在「一致性检查」里点开单个可处理的冲突，逐个文件对照现有副本和适配结果。可以保留目标，也可勾选确认后「备份并接管」。接管会替换整个目标技能目录，包括删除目标独有的文件。同名位置冲突和不兼容的转换仍会被阻止。
+- 「同步历史」和 `skillportage history` 显示最近 30 批尚未撤销的本地操作。撤销仍按时间倒序进行，项目同步会同时恢复锁文件。预览后目标或锁文件改变时，需重新检查。
+
+![左右对照目标和适配结果，核对后才能确认接管](docs/conflict-zh.png)
+
+### 已有项目如何建立跨机器基线
+
+[安装命令行工具](#项目一致性检查)后，在已有 `skillportage.yml` 的可信项目根目录逐步执行。核对结果后再写入。已有锁文件时跳过最后两步。
+
+```sh
+skillportage check
+skillportage doctor --strict --json
+skillportage lock
+skillportage lock --apply
+```
+
+`lock` 只预览。`lock --apply` 要求所选副本与适配结果完全相同，遵循配置中的 `only` 和 `allow-extra`，不会覆盖现有锁文件。新项目可直接用 `sync --apply`，它只为实际写入的副本记录基线。显式指定 `--from`、`--to` 或 `--path` 会绕过项目配置和锁文件。
+
+将 `skillportage.lock` 与配置、来源和目标一起审查并提交。锁文件只含版本、Agent ID、相对路径和摘要。新克隆可据此更新匹配的副本，备份留在本机。目标的换行符或可执行标记发生变化也可能触发冲突。
+
+### 兼容性诊断
+
+「兼容性诊断」和 `doctor` 静态检查常见的 Markdown 本地链接、脚本解释器、工具权限和适配限制。不会运行技能，也无法确认客户端已加载或依赖可用。发现阻断问题返回 2，警告仅在 `--strict` 下返回 2，参数或运行错误返回 1。诊断独立于文件一致性检查和同步。
+
+![诊断示例显示缺失附件和无法保留的调用限制](docs/doctor-zh.png)
 
 ## 项目一致性检查
 
 安装 Node.js 22+，在要检查的项目根目录执行下面的命令。
 
 ```sh
-npm install -g https://github.com/Evol727/skillportage/releases/download/v0.3.0/skillportage-0.3.0.tgz
+npm install -g https://github.com/Evol727/skillportage/releases/download/v0.4.0/skillportage-0.4.0.tgz
 skillportage init --from codex --to claude,cursor
 skillportage check
 ```
@@ -59,7 +88,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: Evol727/skillportage@v0.3.0
+      - uses: Evol727/skillportage@v0.4.0
 ```
 
 Action 默认检查仓库根目录，支持 `project`、`only` 和 `allow-extra`。也可显式传入 `from`、`to` 及可选的 `paths`（每行一条 `ID=目录`，相对于仓库根目录）跳过配置文件。检查范围限于仓库内。Action 使用临时目录安装锁定的运行依赖，检查失败时在日志中标出目标和文件。仓库内的调用示例见[测试工作流](.github/workflows/test.yml)。
@@ -85,7 +114,7 @@ Action 默认检查仓库根目录，支持 `project`、`only` 和 `allow-extra`
 
 ### 识别范围
 
-桌面版处理个人目录，项目级目录可通过命令行操作。配置残留可能来自已卸载的客户端，多个 Agent 也可能读取同一个共享目录。矩阵里的对勾表示找到文件副本，实际加载情况要在目标应用里核对。内置和插件缓存作为额外只读来源，缓存取最近修改的版本。复制后可能仍需原客户端的专用工具。
+桌面版默认扫描个人目录，打开项目后按项目配置扫描。配置残留可能来自已卸载的客户端，多个 Agent 也可能读取同一个共享目录。矩阵里的对勾表示找到文件副本，实际加载情况要在目标应用里核对。内置和插件缓存作为额外只读来源，缓存取最近修改的版本。复制后可能仍需原客户端的专用工具。
 
 手动指定的目录存放在 `~/.skillportage/desktop.json`，可通过 `SKILLPORTAGE_STATE_DIR` 更换位置。应用外观等偏好保存在 Electron 的本机用户目录。使用 `SkillPortage.exe --demo` 可在独立的示例环境中体验。
 
@@ -93,16 +122,16 @@ Action 默认检查仓库根目录，支持 `project`、`only` 和 `allow-extra`
 
 ## 快速体验
 
-下载 [HTML 演示](https://github.com/Evol727/skillportage/releases/download/v0.3.0/SkillPortage-Demo.html)，双击用浏览器打开即可。切换「冲突」检查可能被覆盖的内容，切换「已阻止」了解无法转换的原因。示例只含模拟数据。
+下载 [HTML 演示](https://github.com/Evol727/skillportage/releases/download/v0.4.0/SkillPortage-Demo.html)，双击用浏览器打开即可。切换「冲突」检查可能被覆盖的内容，切换「已阻止」了解无法转换的原因。示例只含模拟数据。
 
 命令行需要 Node.js 22 或更高版本及 npm。发布包已包含运行依赖。
 
 ```sh
-npm install -g https://github.com/Evol727/skillportage/releases/download/v0.3.0/skillportage-0.3.0.tgz
+npm install -g https://github.com/Evol727/skillportage/releases/download/v0.4.0/skillportage-0.4.0.tgz
 skillportage demo
 ```
 
-打开当前目录生成的 `skillportage-demo.html`。也可以先下载压缩包，再执行 `npm install -g --offline ./skillportage-0.3.0.tgz`。
+打开当前目录生成的 `skillportage-demo.html`。也可以先下载压缩包，再执行 `npm install -g --offline ./skillportage-0.4.0.tgz`。
 
 ### 从自己的技能开始
 
@@ -146,7 +175,7 @@ skillportage undo --apply
 
 ## 写入、冲突与撤销
 
-只有 `sync --apply` 和 `undo --apply` 会修改技能目录。已有的非托管同名技能不会被覆盖，内容完全一致也不会自动接管。发现冲突时请先比较差异，若确实要重新同步，可自行将原目录备份到别处。
+命令行中只有 `sync --apply` 和 `undo --apply` 会修改技能目录。普通同步不会自动接管未托管副本。遇到冲突时先核对差异，再决定是否在桌面端逐个备份并接管。
 
 更新会替换已托管技能的整个目录，包括删除来源中已经移除的附件。来源中整个技能消失时，目标技能仍保留。写入和撤销前会核对 SHA-256，发现手动改动会停止。默认是本机单向同步，没有常驻后台或遥测。
 

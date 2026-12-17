@@ -7,7 +7,8 @@ For the Windows app, run `node scripts/build-windows.mjs` after installing depen
 The build downloads a pinned official Electron ZIP and checks its SHA-256.
 Use an empty output directory. To reuse a downloaded archive, pass the output directory
 and archive path as positional arguments. Run `dist/SkillPortage/SkillPortage.exe --demo`
-for an isolated profile or `--smoke-test` for an automatic startup check.
+for an isolated profile or `--smoke-test` to exercise project switching, conflict review,
+backup, undo and diagnostics with synthetic skills.
 
 For a new agent, include a link to its discovery documentation, personal and project paths, and a synthetic test.
 For a policy adapter, test the round trip, an unsupported target and conflicting metadata.

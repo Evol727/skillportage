@@ -49,7 +49,7 @@ function validate(root, config) {
     dirs.set(agent, dir)
   }
   select(dirs, from, to)
-  return { dirs, from, to, only, allowExtra }
+  return { dirs, from, to, only, allowExtra, root }
 }
 
 export function initProject(project, options) {

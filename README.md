@@ -2,20 +2,49 @@
 
 **Check skills and attachments across agents, preview adaptations, sync and undo.** [Project checks and GitHub Actions](#check-project-skills)
 
-[中文说明](README.zh-CN.md) · [Download interactive demo](https://github.com/Evol727/skillportage/releases/download/v0.3.0/SkillPortage-Demo.html) · [Releases](https://github.com/Evol727/skillportage/releases) · [Report an adapter issue](https://github.com/Evol727/skillportage/issues/new?template=compatibility.md)
+[中文说明](README.zh-CN.md) · [Download interactive demo](https://github.com/Evol727/skillportage/releases/download/v0.4.0/SkillPortage-Demo.html) · [Releases](https://github.com/Evol727/skillportage/releases) · [Report an adapter issue](https://github.com/Evol727/skillportage/issues/new?template=compatibility.md)
 
-**[Download Windows x64 portable](https://github.com/Evol727/skillportage/releases/download/v0.3.0/SkillPortage-Windows-x64.zip)** · [CLI](#try-it-in-a-minute) · [Checksums](https://github.com/Evol727/skillportage/releases/download/v0.3.0/SHA256SUMS.txt)
+**[Download Windows x64 portable](https://github.com/Evol727/skillportage/releases/download/v0.4.0/SkillPortage-Windows-x64.zip)** · [CLI](#try-it-in-a-minute) · [Checksums](https://github.com/Evol727/skillportage/releases/download/v0.4.0/SHA256SUMS.txt)
 
 ![Check adapted skills across agents in a demo profile](docs/audit-en.png)
 
-Open **Consistency** on Windows and choose a personal skill source. Click a status to inspect paths, adaptation notes and file changes. Filter by status, select missing or outdated copies and choose **Preview fixes**. Confirm only after reviewing the files. Edited or differing unmanaged copies stay protected. The check covers the selected personal source and groups targets sharing a folder. Browse destination-only skills in **All skills**.
+Open **Consistency** on Windows and choose a personal source, or use **Open project** to load the routes in `skillportage.yml`. Click a status to inspect paths, adaptation notes and file changes. Select missing or outdated copies and choose **Preview fixes**. Confirm only after reviewing the files. Resolve conflicts individually.
+
+## Project sync and conflict review
+
+- Choose **Open project** in the desktop app. Select a folder with `skillportage.yml` or confirm creation of a default configuration. Switch back to personal folders at any time.
+- Open an eligible conflict in **Consistency** to compare files side by side. Keep the current copy or confirm **Back up & replace**. This replaces the entire skill folder, including removal of files unique to the destination. Duplicate locations and unsupported conversions stay blocked.
+- The history dialog and `skillportage history` show up to 30 recent local batches that have not been undone. Undo works newest first and restores the prior project lock. Changes to the destination or lock invalidate pending writes.
+
+![Review a conflict before allowing the destination to be replaced](docs/conflict-en.png)
+
+### Set up a baseline for existing project copies
+
+After [installing the CLI](#check-project-skills), run these commands in a trusted project with an existing `skillportage.yml`. Review the results before applying. Skip the last two commands if a lock already exists.
+
+```sh
+skillportage check
+skillportage doctor --strict --json
+skillportage lock
+skillportage lock --apply
+```
+
+`lock` previews initialization. `lock --apply` requires matching adapted copies, honors configured `only` and `allow-extra`, and refuses to overwrite a lock. New projects can start with `plan` followed by `sync --apply`, which records only the copies it writes. Explicit routes using `--from`, `--to` or `--path` bypass project configuration and locking.
+
+Review and commit `skillportage.lock` with the configuration, sources and destinations. It contains a version, agent IDs, relative paths and hashes. A fresh clone can update matching copies. Backups stay local. Changes to line endings or executable bits may trigger conflicts.
+
+### Compatibility diagnostics
+
+**Diagnostics** and `doctor` check common local Markdown links, script runtimes, tool permissions and adaptation limits. These static checks never run skills and cannot confirm activation or working dependencies. Blocking findings return 2. Warnings return 2 only with `--strict`. Invalid input or execution errors return 1. Diagnostics run independently of consistency checks and sync.
+
+![Sample diagnostics for missing files and incompatible policies](docs/doctor-en.png)
 
 ## Check project skills
 
 With Node.js 22+ and npm, run these commands in the repository you want to check.
 
 ```sh
-npm install -g https://github.com/Evol727/skillportage/releases/download/v0.3.0/skillportage-0.3.0.tgz
+npm install -g https://github.com/Evol727/skillportage/releases/download/v0.4.0/skillportage-0.4.0.tgz
 skillportage init --from codex --to claude,cursor
 skillportage check
 ```
@@ -59,7 +88,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: Evol727/skillportage@v0.3.0
+      - uses: Evol727/skillportage@v0.4.0
 ```
 
 The action defaults to the checkout root. Optional inputs include `project`, `only` and `allow-extra`. To bypass the file, set `from`, `to` and optionally `paths` (one `ID=directory` per line, relative to the checkout). All paths must stay inside the checkout. The action installs its locked dependencies in a temporary directory and reports differences in error annotations. See the [test workflow](.github/workflows/test.yml) for local usage.
@@ -85,7 +114,7 @@ The app reads the original text locally. It prefers `description`, then a short 
 
 ### Discovery scope
 
-The desktop scans **personal** folders. For project paths use the CLI. Detection is heuristic. Residual data can come from uninstalled clients, and some clients read other agents' roots. A checkmark records a copy in the selected folder. Check the destination app for runtime activation. Supported built-ins and the most recently modified cached plugin versions are labeled separately. Source-only copies can depend on tools unavailable elsewhere.
+The desktop app scans personal folders by default. Open a project to use its configured folders. Detection is heuristic. Residual data can come from uninstalled clients, and some clients read other agents' roots. A checkmark records a copy in the selected folder. Check the destination app for runtime activation. Supported built-ins and the most recently modified cached plugin versions are labeled separately. Source-only copies can depend on tools unavailable elsewhere.
 
 Manual paths stay in `~/.skillportage/desktop.json` alongside history (or in `SKILLPORTAGE_STATE_DIR`). UI preferences use Electron's per-user profile. Portable means no installer. The app still stores local preferences. Run `SkillPortage.exe --demo` to explore a separate sample profile.
 
@@ -113,16 +142,16 @@ A blocked row pauses the **whole batch**. Select only the reviewed targets to co
 
 ## Try it in a minute
 
-Download the [HTML demo](https://github.com/Evol727/skillportage/releases/download/v0.3.0/SkillPortage-Demo.html) and open it locally. No installation required. Filter **Conflict** to see an edit that would be lost, then **Blocked** to see why a conversion stops.
+Download the [HTML demo](https://github.com/Evol727/skillportage/releases/download/v0.4.0/SkillPortage-Demo.html) and open it locally. No installation required. Filter **Conflict** to see an edit that would be lost, then **Blocked** to see why a conversion stops.
 
 For the CLI, use Node.js 22+ and npm. The release tarball includes both runtime dependencies.
 
 ```sh
-npm install -g https://github.com/Evol727/skillportage/releases/download/v0.3.0/skillportage-0.3.0.tgz
+npm install -g https://github.com/Evol727/skillportage/releases/download/v0.4.0/skillportage-0.4.0.tgz
 skillportage demo
 ```
 
-Open `skillportage-demo.html`. This command uses synthetic data in a temporary folder. To work offline, download the tarball once and run `npm install -g --offline ./skillportage-0.3.0.tgz`.
+Open `skillportage-demo.html`. This command uses synthetic data in a temporary folder. To work offline, download the tarball once and run `npm install -g --offline ./skillportage-0.4.0.tgz`.
 
 <details>
 <summary>Run from a source checkout without global installation</summary>
@@ -186,7 +215,7 @@ Paths and policies are informed by the [Agent Skills specification](https://agen
 
 ## What can change on disk?
 
-- Only `sync --apply` and `undo --apply` modify skill folders. An unmanaged, different destination is never overwritten. Identical unmanaged copies stay unmanaged. Move an existing copy aside after reviewing it if you want SkillPortage to take over.
+- In the CLI, only `sync --apply` and `undo --apply` modify skill folders. Ordinary sync leaves unmanaged copies alone. Review conflicts individually before authorizing a backup and replacement in the desktop app.
 - Updates replace a managed skill directory, including removal of files the source no longer contains. Deleting a whole source skill does **not** prune its destinations. SHA-256 checks stop updates and undo after local edits. There is no force flag.
 - Backups live in `~/.skillportage` or `SKILLPORTAGE_STATE_DIR`. Keep this directory private, trusted and outside skill trees. Undo follows the latest batch across projects sharing that state. Backups remain on disk after undo.
 - Each replacement uses a staging folder. Ordinary failures trigger rollback. Power loss or simultaneous external edits can require manual repair. If a lock remains, stop other runs, preserve history and any hidden staging directories, inspect the last snapshot and compare destinations before clearing the stale lock.

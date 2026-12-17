@@ -5,8 +5,10 @@ import { parseArgs, stripVTControlCharacters } from 'node:util'
 import { directories } from '../src/agents.js'
 import { initProject, route } from '../src/project.js'
 import { inventory, contains } from '../src/files.js'
-import { check, plan, summary } from '../src/plan.js'
-import { apply, history, undoPlan, stateDir } from '../src/history.js'
+import { check, compare, plan, summary } from '../src/plan.js'
+import { apply, history, undoPlan, stateDir, recentHistory } from '../src/history.js'
+import { doctor } from '../src/doctor.js'
+import { projectLock, lockChange, replaceLock } from '../src/lock.js'
 import { demo, report } from '../src/report.js'
 
 const help = `SkillPortage · Local agent skill sync
@@ -16,6 +18,9 @@ const help = `SkillPortage · Local agent skill sync
   skillportage scan [--project DIR]          Discover installed skills
   skillportage init [--project DIR]          Create skillportage.yml in the project
   skillportage check                        Read the project's skillportage.yml
+  skillportage doctor [--strict]            Diagnose portability without running skills
+  skillportage lock [--apply]               Initialize a lock for matching project copies
+  skillportage history                      Show the last 30 active local batches
   skillportage check --project . --from codex --to claude,cursor
                                             Read-only. Exit 2 on differences or blockers
   skillportage plan --from claude --to codex,cursor [--html review.html]
@@ -24,12 +29,12 @@ const help = `SkillPortage · Local agent skill sync
 
   --path ID=DIR     Override a skills root or register a custom one (repeatable)
   --project DIR     Use project paths instead of personal paths
-                    Omit --from, --to and --path to use project config for check/plan/sync
+                    Omit --from, --to and --path to use project config for check/doctor/plan/sync
   --only A,B        Limit source skills by name
   --allow-extra     Check selected source skills, permit unrelated destination skills
   --html FILE       Write an offline review to a NEW file (may contain private text)
   --json            Machine-readable summary
-  --apply           Commit sync or undo. Without this, skill directories stay unchanged
+  --apply           Commit sync, undo or lock initialization
   --version         Show version
 `
 
@@ -49,6 +54,7 @@ function main() {
       path: { ...string, multiple: true },
       html: string,
       apply: bool,
+      strict: bool,
       'allow-extra': bool,
       json: bool,
       help: { ...bool, short: 'h' },
@@ -66,6 +72,9 @@ function main() {
     demo: ['html'],
     init: ['from', 'to', 'only', 'project', 'allow-extra'],
     check: ['from', 'to', 'only', 'project', 'path', 'allow-extra'],
+    doctor: ['from', 'to', 'only', 'project', 'path', 'strict'],
+    history: [],
+    lock: ['project', 'apply'],
     plan: ['from', 'to', 'only', 'project', 'path', 'html'],
     sync: ['from', 'to', 'only', 'project', 'path', 'html', 'apply'],
     undo: ['html', 'apply'],
@@ -102,9 +111,49 @@ function main() {
       log(e.agent.padEnd(15) + e.root + (e.skills ? '  ·  ' + e.skills.join(', ') : e.error || ''))
     return
   }
-  const { dirs, from, to, only, allowExtra } = ['check', 'plan', 'sync'].includes(command)
+  if (command === 'history') {
+    const batches = recentHistory()
+    if (v.json) return log(JSON.stringify({ command, batches }))
+    if (!batches.length) return log('No active sync batches.')
+    for (const batch of batches) {
+      log(new Date(batch.time).toISOString() + '  ' + batch.id + '  ' + (batch.project || ''))
+      for (const row of batch.rows)
+        log('  ' + row.name + '  ' + row.from + ' → ' + row.target + '  ' + row.dest)
+    }
+    return
+  }
+  if (command === 'doctor') {
+    const result = doctor(route(v))
+    if (result.blocked || (v.strict && result.review)) process.exitCode = 2
+    if (v.json) return log(JSON.stringify(result))
+    for (const r of result.rows) {
+      log(r.status.toUpperCase().padEnd(10) + r.name + '  ' + r.from + ' → ' + r.target)
+      for (const f of r.findings) log('  ' + f.level + '  ' + f.code + '  ' + f.detail)
+    }
+    return log('Static checks only · blocked ' + result.blocked + ' · review ' + result.review)
+  }
+  const { dirs, from, to, only, allowExtra, root } = ['check', 'plan', 'sync', 'lock'].includes(
+    command,
+  )
     ? route(v)
     : {}
+  if (command === 'lock') {
+    const lock = projectLock(root)
+    if (lock.before !== null) throw Error('skillportage.lock already exists')
+    const rows = [...compare(dirs, from, to, only, {}, !allowExtra)]
+    const issues = rows.filter((r) => r.status !== 'same').length
+    const applied = !!v.apply && issues === 0
+    if (issues) process.exitCode = 2
+    if (applied) replaceLock(lockChange(lock, rows))
+    if (v.json) return log(JSON.stringify({ command, applied, issues, rows: summary(rows) }))
+    return log(
+      issues
+        ? 'Cannot initialize lock. Run check to inspect differences.'
+        : applied
+          ? 'Created skillportage.lock'
+          : 'Verified ' + rows.length + ' matching copies. Use lock --apply to record them.',
+    )
+  }
   if (command === 'check') {
     const result = check(dirs, from, to, only, allowExtra)
     if (result.issues) process.exitCode = 2
@@ -130,11 +179,12 @@ function main() {
   }
   const sample = command === 'demo'
   const state = sample ? null : history()
-  const { rows, previous } = sample
+  const lock = projectLock(root)
+  const { rows, previous, change } = sample
     ? { rows: demo() }
     : command === 'undo'
       ? undoPlan(state)
-      : { rows: plan(dirs, from, to, only, state.managed) }
+      : { rows: plan(dirs, from, to, only, state.managed, lock) }
   const html = v.html || (sample && 'skillportage-demo.html')
   const result = { command, applied: false, rows: summary(rows) }
   if (html) {
@@ -168,7 +218,16 @@ function main() {
   const blocked = rows.some((r) => ['blocked', 'conflict'].includes(r.status))
   if (blocked && !sample) process.exitCode = 2
   if (v.apply && !blocked) {
-    result.batch = apply(rows, state, previous)
+    result.batch = apply(
+      rows,
+      state,
+      previous,
+      change ||
+        lockChange(
+          lock,
+          rows.filter((r) => r.status !== 'same'),
+        ),
+    )
     result.applied = Boolean(result.batch)
   }
   if (v.json) return log(JSON.stringify(result))

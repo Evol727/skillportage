@@ -891,6 +891,40 @@ dialog[open] {
 dialog.wide {
   width: min(780px, 90vw);
 }
+dialog.compare {
+  width: min(1060px, 94vw);
+}
+.split {
+  display: flex;
+  gap: 14px;
+}
+.split pre {
+  margin-bottom: 0;
+  min-height: 200px;
+  max-height: 38vh;
+}
+.split .pathline {
+  min-height: 55px;
+}
+.file-tabs {
+  margin: 16px 0;
+  max-height: 104px;
+  overflow: auto;
+}
+.file-tabs button[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--active);
+}
+.file-tabs button {
+  max-width: 100%;
+}
+header .grow {
+  overflow: hidden;
+}
+.entry .grow {
+  overflow-wrap: anywhere;
+}
 dialog::backdrop {
   background: #15182b59;
   backdrop-filter: blur(2px);

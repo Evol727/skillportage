@@ -66,6 +66,11 @@ const word = (k) =>
     edit: t('改动', 'Edit'),
   })[k] || k
 const messages = [
+  ['Verified against skillportage.lock', '目标与项目锁文件记录一致。'],
+  ['Conflict changed. Check again.', '冲突已变化，请重新检查。'],
+  ['skillportage.lock changed. Review the project again.', '锁文件已变更，请重新检查项目。'],
+  ['The latest batch belongs to another scope', '最近一次同步不属于此项目，请在同步历史中核对。'],
+  ['Invalid skillportage.lock', '项目锁文件无效'],
   ['Scan changed. Refresh and select again.', '技能清单已变化，请重新扫描后再选择。'],
   ['Choose 1–500 destinations', '每批可预览 1 到 500 项，请缩小选择范围。'],
   ['Select an agent with personal skills', '请先添加包含个人技能的 Agent。'],
@@ -189,7 +194,7 @@ modal.oncancel = (e) => {
 }
 const missing = () => data.agents.filter((a) => ['missing', 'error'].includes(a.status))
 function goto(dest, id = '') {
-  if (dest !== 'audit') {
+  if (dest !== 'audit' && dest !== 'doctor') {
     audit = null
     repairs.clear()
     auditFilter = ''
@@ -235,7 +240,9 @@ function refresh(first = false) {
       }
       const key = JSON.stringify(missing().map((a) => [a.id, a.status, a.dir]))
       if (next.example) {
-        if (next.showAudit) await inspect('claude')
+        if (next.showAudit || next.showDoctor || next.showConflict)
+          await inspect('claude', next.showDoctor ? 'doctor' : 'audit')
+        if (next.showConflict) await compareCopy(audit.cells.find((c) => c.resolvable))
         document.body.classList.remove('busy')
         if (next.showIntro) document.querySelector('tbody .name').click()
         await document.fonts.ready
@@ -243,8 +250,7 @@ function refresh(first = false) {
         await call('ready')
         return
       }
-      if (!data.agents.length) edit()
-      else if (missing().length && localStorage.missingDismissed !== key) missingDialog(key)
+      if (missing().length && localStorage.missingDismissed !== key) missingDialog(key)
       await call('ready')
     } else if (old) toast(t('已重新扫描', 'Scan complete'))
   })
@@ -269,7 +275,7 @@ async function load(next) {
   if (!agent(source)) source = ''
   if (!picks.size) pendingOnly = false
   if (data.agents.every((a) => hidden.has(a.id))) hidden.clear()
-  if (page === 'audit') return inspect(audit?.from)
+  if (page === 'audit' || page === 'doctor') return inspect(audit?.from, page)
   render()
 }
 function render() {
@@ -286,27 +292,42 @@ function render() {
     if (count !== undefined) span(b, 'total', String(count))
     return b
   }
-  nav(
-    sidebar,
-    t('全部技能', 'All skills'),
-    'matrix',
-    page === 'grid' && !source,
-    () => goto('grid'),
-    uniqueCount(data.skills),
-  )
+  if (!data.project)
+    nav(
+      sidebar,
+      t('全部技能', 'All skills'),
+      'matrix',
+      page === 'grid' && !source,
+      () => goto('grid'),
+      uniqueCount(data.skills),
+    )
   nav(sidebar, t('一致性检查', 'Consistency'), 'audit', page === 'audit', () =>
-    task(() => inspect(source)),
+    task(() => inspect(audit?.from || source)),
   )
-  nav(
+  nav(sidebar, t('兼容性诊断', 'Diagnostics'), 'check', page === 'doctor', () =>
+    task(() => inspect(audit?.from || source, 'doctor')),
+  ).id = 'doctor'
+  nav(sidebar, t('打开项目', 'Open project'), 'folder', false, () => switchProject(false)).id =
+    'project'
+  if (data.project)
+    nav(sidebar, t('返回个人技能', 'Personal skills'), 'matrix', false, () =>
+      switchProject(true),
+    ).id = 'personal'
+  else
+    nav(
+      sidebar,
+      t('Agent 目录', 'Directories'),
+      'folder',
+      page === 'paths',
+      () => goto('paths'),
+      data.agents.length,
+    )
+  const st = div(
     sidebar,
-    t('Agent 目录', 'Directories'),
-    'folder',
-    page === 'paths',
-    () => goto('paths'),
-    data.agents.length,
+    'side-title row between',
+    data.project ? t('项目目录', 'PROJECT') : t('技能来源', 'SOURCES'),
   )
-  const st = div(sidebar, 'side-title row between', t('技能来源', 'SOURCES'))
-  btn(st, 'mini', 'plus', '', () => edit(), t('添加 Agent', 'Add agent'))
+  if (!data.project) btn(st, 'mini', 'plus', '', () => edit(), t('添加 Agent', 'Add agent'))
   const list = div(sidebar, 'agent-list')
   for (const a of data.agents) {
     const b = nav(
@@ -314,7 +335,7 @@ function render() {
       a.label,
       null,
       source === a.id,
-      () => goto('grid', a.id),
+      () => (data.project ? projectInfo() : goto('grid', a.id)),
       a.count + a.extra,
       a,
     )
@@ -324,6 +345,7 @@ function render() {
   const low = div(sidebar, 'side-bottom')
   nav(low, t('撤销上次同步', 'Undo last sync'), 'undo', false, () => review(true)).disabled =
     !data.head
+  nav(low, t('同步历史', 'Sync history'), 'layers', false, showHistory).id = 'history'
   const pref = div(low, 'row')
   span(pref, 'grow muted', 'v' + data.appVersion)
   btn(
@@ -356,7 +378,7 @@ function render() {
   clear('toolbar')
   clear('body')
   clear('actions')
-  if (page === 'audit') return auditView(head)
+  if (page === 'audit' || page === 'doctor') return auditView(head)
   const heading = div(head, 'grow')
   const name =
     page === 'paths'
@@ -895,7 +917,10 @@ function actions() {
     review(false),
   ).disabled = !picks.size
 }
-const personalSources = () => data.agents.filter((a) => a.count && a.status === 'ready')
+const personalSources = () =>
+  data.agents.filter(
+    (a) => a.count && a.status === 'ready' && (!data.project || data.project.from === a.id),
+  )
 const fixable = (cell) => ['create', 'update'].includes(cell.status)
 const fixKey = (cell) => copy(cell.source).name + ':' + cell.target
 const auditLabel = (status) =>
@@ -908,7 +933,7 @@ const auditLabel = (status) =>
     blocked: t('受阻', 'Blocked'),
   })[status]
 
-async function inspect(id) {
+async function inspect(id, dest = 'audit') {
   const options = personalSources()
   const from = options.find((a) => a.id === id) || options.sort((a, b) => b.count - a.count)[0]
   repairs.clear()
@@ -918,26 +943,46 @@ async function inspect(id) {
     try {
       audit = await call('audit', { version: data.version, from: from.id })
     } catch (error) {
-      goto('grid')
+      goto(data.project ? 'audit' : 'grid')
       throw error
     }
   }
-  goto('audit')
+  goto(dest)
 }
 function auditView(head) {
   const heading = div(head, 'grow')
-  el(heading, 'h1', '', t('一致性检查', 'Consistency check'))
+  const diagnosis = page === 'doctor'
+  el(
+    heading,
+    'h1',
+    '',
+    diagnosis ? t('兼容性诊断', 'Compatibility diagnostics') : t('一致性检查', 'Consistency check'),
+  )
   el(
     heading,
     'p',
     'truncate',
-    t(
-      '对照来源适配后的内容，点击状态查看文件差异。',
-      'Compare adapted copies. Click a status to inspect files.',
-    ),
+    data.project
+      ? data.project.root
+      : diagnosis
+        ? t(
+            '静态检查适配规则、附件和运行环境，不执行技能。',
+            'Static checks for policies, references and runtimes. No skill code runs.',
+          )
+        : t(
+            '对照来源适配后的内容，点击状态查看文件差异。',
+            'Compare adapted copies. Click a status to inspect files.',
+          ),
   )
   const right = div(head, 'header-right')
+  if (data.project) btn(right, '', 'folder', t('项目配置', 'Project settings'), projectInfo)
   btn(right, '', 'refresh', t('重新检查', 'Recheck'), () => refresh())
+  if (!audit && data.project) {
+    const box = div($('body'), 'blank')
+    el(box, 'h2', '', t('项目来源中未找到技能', 'No skills in the project source'))
+    div(box, 'pathline', agent(data.project.from).dir)
+    return
+  }
   if (!audit) return empty($('body'))
   const tools = div($('toolbar'), 'tools')
   span(tools, 'muted', t('对照来源', 'Source'))
@@ -947,7 +992,7 @@ function auditView(head) {
     tools,
     sources,
     audit.from,
-    (id) => task(() => inspect(id)),
+    (id) => task(() => inspect(id, page)),
     t('对照来源', 'Source'),
   ).title = agent(audit.from).dir
   const search = div($('toolbar'), 'search')
@@ -959,8 +1004,18 @@ function auditView(head) {
   input.setAttribute('aria-label', input.placeholder)
   input.oninput = () => {
     query = input.value
-    auditTable(false)
+    if (diagnosis) diagnosticRows()
+    else auditTable(false)
   }
+  if (diagnosis) return diagnostics()
+  if (data.project?.extras.length)
+    btn(
+      $('notice'),
+      'ghost link',
+      'warn',
+      t('目标独有技能', 'Destination-only skills') + ' · ' + data.project.extras.length,
+      projectInfo,
+    )
   if (audit.shared.length) {
     const pairs = audit.shared.map((s) => agent(s.id).label + ' / ' + agent(s.owner).label)
     div(
@@ -1101,7 +1156,255 @@ function auditTable(keep = true) {
   root.scrollTop = keep ? top : 0
   root.scrollLeft = keep ? x : 0
 }
+function switchProject(personal) {
+  task(async () => {
+    const next = await call('openProject', { personal, zh })
+    if (!next) return
+    picks.clear()
+    preferred.clear()
+    repairs.clear()
+    audit = null
+    page = personal ? 'grid' : 'audit'
+    source = filter = query = ''
+    modal.close()
+    await load(next)
+  })
+}
+function projectInfo() {
+  const { body, foot } = popup(t('项目配置', 'Project settings'), true)
+  const p = data.project
+  div(body, 'pathline', p.root + '/skillportage.yml')
+  el(
+    body,
+    'p',
+    '',
+    t(
+      '直接编辑配置文件后，点「重新检查」载入。同步时更新 skillportage.lock，建议和技能一起提交。',
+      'Edit the configuration file and recheck to reload. Commit skillportage.lock with the skills after a sync.',
+    ),
+  )
+  for (const a of data.agents) {
+    const row = div(body, 'entry')
+    row.append(badge(a))
+    const info = div(row, 'grow')
+    el(
+      info,
+      'h3',
+      '',
+      a.label + ' · ' + (a.id === p.from ? t('来源', 'Source') : t('目标', 'Destination')),
+    )
+    div(info, 'pathline', a.dir)
+  }
+  if (p.only.length) div(body, 'pathline', 'only · ' + p.only.join(', '))
+  if (p.extras.length) {
+    el(
+      body,
+      'h3',
+      'copies-title',
+      t('目标独有技能（不会自动删除）', 'Destination only (kept on disk)'),
+    )
+    for (const item of p.extras) div(body, 'pathline', agent(item.id).label + ' / ' + item.name)
+  }
+  btn(foot, 'primary', null, t('关闭', 'Close'), () => modal.close())
+}
+function showHistory() {
+  task(async () => {
+    const batches = await call('recentHistory')
+    const { body, foot } = popup(t('同步历史', 'Sync history'), true)
+    el(
+      body,
+      'p',
+      '',
+      t(
+        '本机最近 30 批尚未撤销的同步，按时间倒序显示。只能撤销最新一批。',
+        'Up to 30 active batches across this machine. Only the latest can be undone.',
+      ),
+    )
+    if (!batches.length) div(body, 'blank', t('暂无记录', 'No active batches'))
+    for (const batch of batches) {
+      const panel = el(body, 'details', 'review')
+      panel.open = batch === batches[0]
+      const line = el(
+        panel,
+        'summary',
+        '',
+        new Date(batch.time).toLocaleString(zh ? 'zh-CN' : 'en') +
+          ' · ' +
+          batch.rows.length +
+          t(' 项', ' changes'),
+      )
+      line.title = batch.id
+      if (batch.project) div(panel, 'pathline', batch.project)
+      for (const r of batch.rows) {
+        el(panel, 'h3', 'copies-title', r.name + ' · ' + r.from + ' → ' + r.target)
+        div(panel, 'pathline', r.dest)
+      }
+    }
+    btn(foot, '', null, t('关闭', 'Close'), () => modal.close())
+    if (batches.length && (!data.project || batches[0].project === data.project.root))
+      btn(foot, 'primary', 'undo', t('预览撤销', 'Preview undo'), () => review(true))
+  })
+}
+const diagnosisLabel = (s) =>
+  ({
+    pass: t('通过', 'Pass'),
+    review: t('需核对', 'Review'),
+    blocked: t('有问题', 'Issues'),
+    'missing-file': t('引用的附件不存在', 'Missing local file'),
+    'invalid-link': t('链接编码无效', 'Invalid link encoding'),
+    'external-path': t('引用了技能目录外的路径', 'Path outside the skill'),
+    'runtime-unverified': t('在本机 PATH 中未找到解释器', 'Runtime not found on PATH'),
+    'tool-permissions': t('请核对目标的工具权限', 'Check tool permissions'),
+    dependencies: t('请确认目标已配置相关依赖', 'Verify dependencies on the target'),
+    'omitted-field': t('适配时移除字段', 'Field omitted on export'),
+    compatibility: t('兼容性问题', 'Compatibility issue'),
+    duplicate: t('名称冲突', 'Duplicate name'),
+  })[s] || s
+function diagnostics() {
+  const counts = div($('notice'), 'audit-counts')
+  for (const key of ['', 'blocked', 'review', 'pass']) {
+    const n = audit.cells.filter((c) => !key || c.diagnostic.status === key).length
+    const b = btn(
+      counts,
+      'stat ' + ({ blocked: 'blocked', review: 'conflict', pass: 'same' }[key] || ''),
+      null,
+      key ? diagnosisLabel(key) : t('全部', 'All'),
+      () => {
+        auditFilter = key
+        diagnosticRows()
+      },
+    )
+    b.dataset.kind = key
+    el(b, 'strong', '', n)
+  }
+  span(
+    $('actions'),
+    'muted',
+    t(
+      '仅分析来源及适配结果。通过不代表客户端实际加载或依赖可用。',
+      'Static source and adaptation checks cannot confirm runtime activation.',
+    ),
+  )
+  btn($('actions'), '', 'audit', t('查看一致性', 'Check copies'), () =>
+    task(() => inspect(audit.from)),
+  )
+  diagnosticRows()
+}
+function diagnosticRows() {
+  const root = clear('body')
+  for (const b of document.querySelectorAll('.stat'))
+    b.setAttribute('aria-pressed', String(b.dataset.kind === auditFilter))
+  const ranks = { blocked: 0, review: 1, pass: 2 }
+  const rows = audit.cells
+    .map((c) => c.diagnostic)
+    .filter(
+      (r) =>
+        (!auditFilter || r.status === auditFilter) &&
+        r.name.toLowerCase().includes(query.trim().toLowerCase()),
+    )
+    .sort((a, b) => ranks[a.status] - ranks[b.status])
+  if (!rows.length) div(root, 'blank', t('没有匹配的检查结果', 'No matching checks'))
+  for (const row of rows) {
+    const box = div(root, 'entry')
+    box.append(badge(agent(row.target)))
+    const info = div(box, 'grow')
+    const top = div(info, 'row wrap')
+    el(top, 'h3', '', row.name)
+    span(top, 'muted', agent(row.from).label + ' → ' + agent(row.target).label)
+    for (const f of row.findings)
+      div(info, 'pathline', diagnosisLabel(f.code) + ' · ' + local(f.detail))
+    span(
+      box,
+      'pill ' + { pass: 'good', review: 'warn', blocked: 'bad' }[row.status],
+      diagnosisLabel(row.status),
+    )
+  }
+  root.scrollTop = 0
+}
+async function compareCopy(c) {
+  const plan = await call('prepare', {
+    version: data.version,
+    routes: [{ source: c.source, target: c.target }],
+    resolve: true,
+  })
+  const [r] = plan.rows
+  const { body, foot } = popup(t('解决冲突 · ', 'Resolve conflict · ') + r.name, true)
+  modal.classList.add('compare')
+  div(
+    body,
+    'banner',
+    t(
+      '接管会先备份，再用适配后的来源替换整个目标目录。目标独有的文件也会移除，可从同步历史撤销。',
+      'Taking over saves a backup, then replaces the entire destination, including files found only there. Undo is available in sync history.',
+    ),
+  )
+  const files = r.diff.filter((f) => f.kind !== 'same')
+  const tabs = div(body, 'row wrap file-tabs')
+  const halves = div(body, 'split')
+  const panes = []
+  for (const [label, file] of [
+    [t('当前目标', 'Current destination') + ' · ' + agent(r.target).label, r.dest],
+    [t('适配后', 'After adaptation') + ' · ' + agent(r.from).label, r.source],
+  ]) {
+    const half = div(halves, 'grow')
+    el(half, 'h3', '', label)
+    div(half, 'pathline', file)
+    panes.push(el(half, 'pre'))
+  }
+  const show = (file) => {
+    for (const b of tabs.children) b.setAttribute('aria-pressed', String(b.title === file.file))
+    for (const [i, pane] of panes.entries()) {
+      pane.replaceChildren()
+      if ((i === 0 && file.kind === 'add') || (i === 1 && file.kind === 'remove'))
+        span(pane, 'muted', t('无此文件', 'File absent'))
+      else if (!file.lines)
+        span(
+          pane,
+          'muted',
+          t('仅显示文件信息', 'Metadata only') +
+            ' · ' +
+            (i === 0 ? (file.beforeSize ?? file.size) : file.size) +
+            ' B',
+        )
+      else
+        for (const [sign, text] of file.lines) {
+          if (sign === (i === 0 ? '+' : '-')) continue
+          span(pane, sign === '-' ? 'minus' : sign === '+' ? 'plus' : '', sign + ' ' + text)
+        }
+      pane.scrollTop = 0
+    }
+  }
+  for (const f of files)
+    btn(
+      tabs,
+      '',
+      null,
+      word(f.kind) + ' · ' + f.file + (f.mode ? ' ' + f.mode : ''),
+      () => show(f),
+      f.file,
+    )
+  show(files[0])
+  const label = el(foot, 'label', 'row grow muted')
+  const accept = el(label, 'input')
+  accept.type = 'checkbox'
+  span(label, '', t('已核对整个目录，允许替换', 'I reviewed the full folder and allow replacement'))
+  btn(foot, '', null, t('保留目标', 'Keep destination'), () => modal.close())
+  const apply = btn(foot, 'primary', null, t('备份并接管', 'Back up & replace'), () =>
+    task(async () => {
+      if (!accept.checked) return
+      await call('commit', { token: plan.token })
+      modal.close()
+      await load(await call('scan'))
+      toast(t('已备份并接管，可撤销。', 'Backed up and replaced. Undo is available.'))
+    }),
+  )
+  apply.disabled = true
+  accept.onchange = () => {
+    apply.disabled = !accept.checked
+  }
+}
 function auditDetail(c, toggle) {
+  if (c.resolvable) return task(() => compareCopy(c))
   const s = copy(c.source)
   const { body, foot } = popup(s.name + ' · ' + auditLabel(c.status), true)
   for (const [a, file] of [
@@ -1255,10 +1558,15 @@ function review(undo, repair = false) {
             '将撤销共享历史中的最近一批操作，请核对所有目标目录。',
             'The last batch may include other projects. Check all destinations.',
           )
-        : t(
-            '仅在确认后写入个人技能目录。安装后可能需要重启目标 Agent。',
-            'Confirm to write the selected folders. You may need to restart the target agent.',
-          ),
+        : data.project
+          ? t(
+              '确认后写入所选项目目录并更新 skillportage.lock。',
+              'Confirmation updates selected project folders and skillportage.lock.',
+            )
+          : t(
+              '仅在确认后写入个人技能目录。安装后可能需要重启目标 Agent。',
+              'Confirm to write the selected folders. You may need to restart the target agent.',
+            ),
     )
     if (issues.length)
       div(
@@ -1347,8 +1655,15 @@ function help() {
     [
       t('一致性检查', 'Consistency check'),
       t(
-        '选择个人技能来源，对照各目标的适配结果。点状态查看文件差异，勾选缺失或待更新项后可预览修复。冲突项需手动核对。',
-        'Compare a personal source with each expected adaptation. Click a status to inspect files. Select missing or outdated copies to preview fixes. Review conflicts manually.',
+        '选择个人技能来源或打开项目。点状态查看文件差异，勾选缺失或待更新项后可预览修复。逐个核对冲突，接管会先备份，再替换整个目标技能目录。',
+        'Choose a personal source or open a project. Click a status to inspect files. Preview fixes for missing or outdated copies. Review conflicts individually. Replacement backs up the entire destination skill folder first.',
+      ),
+    ],
+    [
+      t('兼容性诊断', 'Diagnostics'),
+      t(
+        '检查文档引用的附件、脚本解释器和工具权限。诊断不会运行技能，请在目标客户端确认能否使用。',
+        'Check linked files, script runtimes and tool permissions. Diagnostics never run skills. Confirm activation in the destination client.',
       ),
     ],
     [
@@ -1375,8 +1690,8 @@ function help() {
     [
       t('4 · 在确认后写入', '4 · Apply and undo'),
       t(
-        '同步只复制所选技能，不删除原件。撤销会恢复最近一次同步前的内容。历史和自定义路径保存在本机 .skillportage 目录中。',
-        'Sync copies the selected folders. Undo restores the last batch. Paths and history stay in your local .skillportage directory.',
+        '项目同步会更新 skillportage.lock，可随项目提交。备份和历史保存在本机。撤销按最近一次同步恢复目标文件和相应的项目锁文件。',
+        'Project sync updates skillportage.lock. Commit it with the project. Backups and history stay local. Undo restores the last batch and its prior project lock.',
       ),
     ],
   ]) {

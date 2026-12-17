@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import { randomUUID } from 'node:crypto'
+import { assertLock, replaceLock } from './lock.js'
 import { guard, hash, readSource, readTree, stat, writeTree, contains } from './files.js'
 
 export function stateDir() {
@@ -43,7 +44,31 @@ export function undoPlan(state) {
       notes: conflict ? ['Destination edited after sync'] : [],
     }
   })
-  return { rows, previous: record.previous }
+  const change = record.lock && {
+    root: record.lock.root,
+    before: record.lock.after,
+    after: record.lock.before,
+  }
+  assertLock(change)
+  return { rows, previous: record.previous, change }
+}
+
+export function recentHistory() {
+  let { head } = history()
+  const batches = []
+  while (head && batches.length < 30) {
+    if (!/^[a-f0-9-]{36}$/.test(head)) throw Error('Invalid history ID')
+    const file = path.join(stateDir(), head + '.json')
+    const record = metadata(file)
+    batches.push({
+      id: head,
+      time: stat(file).mtimeMs,
+      project: record.lock?.root,
+      rows: record.rows.map(({ name, from, target, dest }) => ({ name, from, target, dest })),
+    })
+    head = record.previous.head
+  }
+  return batches
 }
 
 function assertCurrent(row) {
@@ -83,11 +108,12 @@ function replace(row) {
   }
 }
 
-export function apply(rows, state, previous) {
+export function apply(rows, state, previous, change) {
   if (rows.some((r) => ['blocked', 'conflict'].includes(r.status)))
     throw Error('Batch stopped. Resolve blocked rows or narrow the selection with --only and --to.')
   const work = rows.filter((r) => r.status !== 'same')
   if (!work.length) return
+  assertLock(change)
   const root = stateDir()
   for (const r of work) {
     if ([r.dest, r.source].some((p) => contains(p, root) || contains(root, p)))
@@ -99,6 +125,7 @@ export function apply(rows, state, previous) {
   if (stat(lock)) throw Error('Sync locked. Check for an interrupted run in ' + root)
   fs.mkdirSync(lock)
   const done = []
+  let lockWritten = false
   const id = randomUUID()
   let clean = true
   try {
@@ -107,6 +134,7 @@ export function apply(rows, state, previous) {
     const updated = previous || { head: id, managed: { ...state.managed } }
     if (!previous) {
       const record = {
+        lock: change,
         previous: state,
         rows: work.map((r) => {
           const expected = hash(r.after)
@@ -128,9 +156,20 @@ export function apply(rows, state, previous) {
       replace(row)
       done.push(row)
     }
+    if (change) {
+      replaceLock(change)
+      lockWritten = true
+    }
     fs.renameSync(next, path.join(root, 'index.json'))
     return previous ? state.head : id
   } catch (error) {
+    if (lockWritten) {
+      try {
+        replaceLock({ root: change.root, before: change.after, after: change.before })
+      } catch {
+        clean = false
+      }
+    }
     for (const r of done.reverse()) {
       try {
         replace({ dest: r.dest, before: r.after, after: r.before })

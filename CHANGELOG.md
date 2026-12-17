@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0 · 2026-12-17
+
+- Open a configured project in the desktop app and switch back to personal folders.
+- Compare individual conflicting files side by side. Back up and replace a single eligible copy after confirmation, with stale preview protection.
+- Record hashes for project writes in `skillportage.lock`. Initialize matching existing copies with `lock --apply` and restore the prior lock on undo.
+- Inspect recent local batches with `history` or the desktop history dialog.
+- Run static compatibility diagnostics in the desktop app or with `doctor --strict --json`.
+
 ## 0.3.0 · 2026-12-16
 
 - Inspect a personal skill source across desktop agents, filter by status and preview a batch of missing or outdated copies. Review paths and per-file differences before any changes.

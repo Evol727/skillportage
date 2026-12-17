@@ -514,3 +514,113 @@ test('a malformed or escaping project configuration cannot enable writes', (t) =
   fs.linkSync(config, path.join(root, 'other.yml'))
   assert.equal(run('check').status, 1)
 })
+
+test('doctor diagnoses references, policy and runtimes without running a skill or reading history', (t) => {
+  const { root, put, run } = sandbox(t)
+  put(
+    'claude',
+    md(
+      'allowed-tools: Bash\n',
+      [
+        '[plan](references/my%20plan.md#intro)',
+        '[remote](https://example.org)',
+        '![missing](assets/missing.png)',
+        '[outside](../outside.txt)',
+        '`[example](ignored.md)`',
+        '```md',
+        '[sample](fake.txt)',
+        '```',
+      ].join('\n'),
+    ),
+  )
+  put('claude', 'plan', 'references/my plan.md')
+  put('claude', 'raise Exception("never execute")', 'scripts/build.py')
+  const scan = (...extra) =>
+    spawnSync(
+      process.execPath,
+      [cli, 'doctor', '--project', '.', '--from', 'claude', '--to', 'cursor', '--json', ...extra],
+      {
+        cwd: root,
+        encoding: 'utf8',
+        env: { ...process.env, PATH: '' },
+      },
+    )
+  const report = scan()
+  assert.equal(report.status, 2, report.stderr)
+  const [row] = JSON.parse(report.stdout).rows
+  assert.equal(row.status, 'blocked')
+  assert.deepEqual(
+    row.findings.map((f) => f.code),
+    ['missing-file', 'external-path', 'runtime-unverified', 'tool-permissions'],
+  )
+  assert.doesNotMatch(report.stdout, /never execute|example.org/)
+  put('claude', Buffer.from([0, 4]), 'assets/missing.png')
+  assert.equal(scan().status, 0)
+  assert.equal(scan('--strict').status, 2)
+  assert.ok(!fs.existsSync(path.join(root, 'history')))
+  assert.equal(run('doctor', '--apply').status, 1)
+  put('claude', md(manual))
+  assert.equal(run('doctor', '--project', '.', '--from', 'claude', '--to', 'gemini').status, 2)
+})
+
+test('lock only adopts matching project copies after explicit confirmation', (t) => {
+  const { root, put, run } = sandbox(t)
+  const lock = path.join(root, 'skillportage.lock')
+  assert.equal(run('init', '--from', 'claude', '--to', 'cursor').status, 0)
+  assert.equal(run('lock', '--apply').status, 2)
+  put('cursor', md('', 'my edit'))
+  assert.equal(run('lock', '--apply').status, 2)
+  put('cursor', md())
+  assert.equal(run('lock').status, 0)
+  assert.ok(!fs.existsSync(lock))
+  assert.equal(run('lock', '--apply').status, 0)
+  assert.equal(run('lock', '--apply').status, 1)
+  put('claude', md('', 'upstream edit'))
+  assert.equal(JSON.parse(run('plan', '--json').stdout).rows[0].status, 'update')
+  put('cursor', md('', 'my edit'))
+  assert.equal(run('sync', '--apply').status, 2)
+  assert.ok(!fs.existsSync(path.join(root, 'history')))
+})
+
+test('project lock enables a clean clone to update and undo without importing local history', (t) => {
+  const { root, put, run } = sandbox(t)
+  put('claude', 'first', 'assets/data.txt')
+  assert.equal(run('init', '--from', 'claude', '--to', 'cursor').status, 0)
+  assert.equal(run('sync', '--apply').status, 0)
+  const before = fs.readFileSync(path.join(root, 'skillportage.lock'), 'utf8')
+  assert.equal(JSON.parse(before).copies[0].dest, '.cursor/skills/audit')
+  assert.ok(!before.includes(root) && !before.includes('first'))
+  const clone = path.join(root, 'fresh clone')
+  fs.mkdirSync(clone)
+  for (const name of ['.claude', '.cursor', 'skillportage.yml', 'skillportage.lock'])
+    fs.cpSync(path.join(root, name), path.join(clone, name), { recursive: true })
+  const copyRun = (...args) =>
+    spawnSync(process.execPath, [cli, ...args], {
+      cwd: clone,
+      encoding: 'utf8',
+      env: { ...process.env, SKILLPORTAGE_STATE_DIR: path.join(root, 'fresh history') },
+    })
+  const file = path.join(clone, '.cursor/skills/audit/assets/data.txt')
+  const lock = path.join(clone, 'skillportage.lock')
+  fs.writeFileSync(path.join(clone, '.claude/skills/audit/assets/data.txt'), 'second')
+  assert.equal(JSON.parse(copyRun('plan', '--json').stdout).rows[0].status, 'update')
+  assert.equal(copyRun('sync', '--apply').status, 0)
+  assert.equal(fs.readFileSync(file, 'utf8'), 'second')
+  const after = fs.readFileSync(lock, 'utf8')
+  assert.notEqual(before, after)
+  const journal = JSON.parse(copyRun('history', '--json').stdout)
+  assert.equal(journal.batches[0].project, clone)
+  assert.ok(!JSON.stringify(journal).includes('saved'))
+  fs.appendFileSync(lock, ' ')
+  assert.equal(copyRun('undo', '--apply').status, 1)
+  assert.equal(fs.readFileSync(file, 'utf8'), 'second')
+  fs.writeFileSync(lock, after)
+  assert.equal(copyRun('undo', '--apply').status, 0)
+  assert.equal(fs.readFileSync(lock, 'utf8'), before)
+  assert.equal(fs.readFileSync(file, 'utf8'), 'first')
+  fs.writeFileSync(file, 'local change')
+  assert.equal(copyRun('sync', '--apply').status, 2)
+  assert.equal(fs.readFileSync(file, 'utf8'), 'local change')
+  assert.equal(run('undo', '--apply').status, 0)
+  assert.ok(!fs.existsSync(path.join(root, 'skillportage.lock')))
+})

@@ -1,6 +1,7 @@
 import path from 'node:path'
 import { diffLines } from 'diff'
 import { adapt } from './adapt.js'
+import { baseline } from './lock.js'
 import {
   hash,
   inventory,
@@ -29,12 +30,12 @@ export function select(dirs, from, to) {
   return ids.slice(1)
 }
 
-export function plan(dirs, from, to, only, managed = {}) {
-  return [...compare(dirs, from, to, only, managed)]
+export function plan(dirs, from, to, only, managed = {}, lock) {
+  return [...compare(dirs, from, to, only, managed, false, lock)]
 }
 
 // Checks consume one pair at a time so CI doesn't retain every binary attachment.
-export function* compare(dirs, from, to, only, managed, includeExtras = false) {
+export function* compare(dirs, from, to, only, managed, includeExtras = false, lock) {
   const targets = select(dirs, from, to)
   const all = inventory(dirs.get(from), from)
   const selected = only.length ? all.filter((s) => only.includes(s.name)) : all
@@ -79,7 +80,9 @@ export function* compare(dirs, from, to, only, managed, includeExtras = false) {
           row.notes.push('Shared path · check activation in other agents')
         row.before = readTree(dest)
         const current = hash(row.before)
-        const previous = Object.hasOwn(managed, dest) && managed[dest]
+        const local = Object.hasOwn(managed, dest) && managed[dest]
+        const portable = baseline(lock, row)
+        const previous = local || portable
         const other = skills.get(name)?.find((s) => s.dir !== dest)
         if (other || (target === 'deepseek' && stat(dest + '.md'))) {
           row.status = 'conflict'
@@ -91,9 +94,10 @@ export function* compare(dirs, from, to, only, managed, includeExtras = false) {
           )
         } else if (current === hash(row.after)) row.status = 'same'
         else if (!row.before && !previous) row.status = 'create'
-        else if (previous && current === previous.hash && dir === previous.source)
+        else if (previous && current === previous.hash && dir === previous.source) {
           row.status = 'update'
-        else {
+          if (!local) row.notes.push('Verified against skillportage.lock')
+        } else {
           row.status = 'conflict'
           row.notes.push(
             previous ? 'Destination changed or source switched' : 'Existing unmanaged skill',
@@ -162,6 +166,7 @@ function changes(first, second, withLines = true) {
     if (kind === 'same') return item
     if (b && a && a.exec !== b.exec) item.mode = b.exec ? '+x' : '-x'
     if (!withLines) return item
+    if (a && b) item.beforeSize = a.data.length
     if (
       !/\.(md|yaml|yml|txt|json|js|sh|py|ts|toml)$/i.test(file) ||
       [a, b].some((f) => f && (f.data.length > 32768 || f.data.includes(0)))

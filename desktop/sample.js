@@ -98,5 +98,9 @@ export function populateAudit(home) {
   batch(['gemini', 'hermes', 'deepseek'], ['api-review', 'accessibility', 'pr-summary'])
   fs.appendFileSync(template, '## Breaking changes\n')
   fs.appendFileSync(path.join(source, 'qa-checklist/SKILL.md'), 'Check the upgrade path.\n')
+  fs.appendFileSync(
+    path.join(source, 'qa-checklist/SKILL.md'),
+    'See the [test plan](references/test-plan.md).\n',
+  )
   batch(['cursor', 'gemini', 'hermes'], ['changelog', 'doc-writer', 'onboarding'])
 }

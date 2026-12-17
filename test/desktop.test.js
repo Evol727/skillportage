@@ -45,6 +45,69 @@ test('clean home does not manufacture agents, state or personal folders', (t) =>
   assert.ok(!existsSync(settings))
   assert.ok(!existsSync(join(home, '.agents')))
 })
+test('conflict resolution requires a fresh single-copy preview and restores all local files on undo', (t) => {
+  const { api, home, route } = workspace(t)
+  const scan = api.scan()
+  const target = join(home, '.cursor/skills/api-review')
+  const local = join(target, 'local.txt')
+  const old = readFileSync(join(target, 'SKILL.md'), 'utf8')
+  writeFileSync(local, 'user copy')
+  const request = { version: scan.version, routes: [route(scan, 'api-review', 'claude', 'cursor')] }
+  assert.equal(api.prepare(request).canApply, false)
+  const takeover = () => api.prepare({ ...request, resolve: true })
+  const stale = takeover()
+  assert.ok(stale.rows[0].diff.find((f) => f.file === 'SKILL.md').lines)
+  writeFileSync(local, 'revised')
+  assert.throws(() => api.commit(stale), /Destination changed/)
+  assert.throws(
+    () =>
+      api.prepare({
+        ...request,
+        resolve: true,
+        routes: [...request.routes, route(scan, 'brief', 'claude', 'codex')],
+      }),
+    /Conflict changed/,
+  )
+  api.commit(takeover())
+  assert.ok(!existsSync(local))
+  assert.equal(api.recentHistory().length, 1)
+  api.commit(api.prepare({ version: api.scan().version, undo: true }))
+  assert.equal(readFileSync(local, 'utf8'), 'revised')
+  assert.equal(readFileSync(join(target, 'SKILL.md'), 'utf8'), old)
+  assert.equal(api.recentHistory().length, 0)
+})
+test('desktop project respects configured routes and rechecks lock and config before writing', (t) => {
+  const { api, home, root, route } = workspace(t)
+  const file = join(home, 'skillportage.yml')
+  const config = 'from: claude\nto: [cursor]\nonly: [brief]\n'
+  writeFileSync(file, config)
+  const scan = api.openProject({ root: home })
+  assert.deepEqual(
+    scan.agents.map((a) => a.id),
+    ['claude', 'cursor'],
+  )
+  assert.equal(scan.skills.length, 1)
+  assert.throws(() => api.audit({ version: scan.version, from: 'cursor' }), /Invalid project route/)
+  const { cells } = api.audit({ version: scan.version, from: 'claude' })
+  assert.equal(cells.length, 1)
+  const preview = () =>
+    api.prepare({ version: scan.version, routes: [route(scan, 'brief', 'claude', 'cursor')] })
+  const old = preview()
+  writeFileSync(file, 'from: claude\nto: [codex]\n')
+  assert.throws(() => api.commit(old), /Scan changed/)
+  writeFileSync(file, config)
+  const stale = preview()
+  writeFileSync(join(home, 'skillportage.lock'), '{"version":1,"copies":[]}')
+  assert.throws(() => api.commit(stale), /lock changed/)
+  assert.ok(!existsSync(join(home, '.cursor/skills/brief')))
+  api.commit(preview())
+  assert.equal(api.scan().project.root, home)
+  assert.equal(api.openProject({ root: null }).project, undefined)
+  assert.throws(
+    () => service({ home, env: {}, restrictToHome: true }).openProject({ root, init: true }),
+    /local project/,
+  )
+})
 test('desktop audit is read-only, identifies safe fixes and protects edited copies', (t) => {
   const { api, home, settings, route } = workspace(t)
   const initial = api.scan()

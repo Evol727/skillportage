@@ -3,7 +3,7 @@ import { Worker } from 'node:worker_threads'
 import { fileURLToPath } from 'node:url'
 import { join, relative } from 'node:path'
 import { tmpdir } from 'node:os'
-import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, realpathSync, writeFileSync, existsSync } from 'node:fs'
 import { populate, populateAudit } from './sample.js'
 
 const url = new URL('./index.html', import.meta.url).href
@@ -24,7 +24,13 @@ if (smoke || sample) {
   app.setPath('userData', sandbox)
   process.env.SKILLPORTAGE_STATE_DIR = join(sandbox, 'state')
   populate(sandbox, example)
-  if (!example || process.argv.includes('--show-audit')) populateAudit(sandbox)
+  if (smoke || example)
+    writeFileSync(join(sandbox, 'skillportage.yml'), 'from: claude\nto: [codex, cursor, gemini]\n')
+  if (
+    !example ||
+    process.argv.some((a) => ['--show-audit', '--show-doctor', '--show-conflict'].includes(a))
+  )
+    populateAudit(sandbox)
   if (smoke || example) setTimeout(() => app.exit(2), 25000).unref()
 }
 function request(action, payload) {
@@ -104,6 +110,7 @@ else {
           }
           if (action === 'ready') {
             if (example) {
+              win.webContents.invalidate()
               await new Promise((resolve) => setTimeout(resolve, 500))
               const image = await win.webContents.capturePage()
               writeFileSync(join(process.cwd(), 'desktop-' + example + '.png'), image.toPNG(), {
@@ -114,15 +121,62 @@ else {
             if (smoke) app.exit(0)
             return {}
           }
-          if (!['scan', 'configure', 'audit', 'prepare', 'commit'].includes(action))
+          if (action === 'openProject') {
+            let root = null,
+              init = false
+            if (!payload?.personal) {
+              const pick =
+                smoke || example
+                  ? { filePaths: [sandbox] }
+                  : await dialog.showOpenDialog(win, { properties: ['openDirectory'] })
+              root = pick.filePaths[0]
+              if (!root) return {}
+              if (!existsSync(join(root, 'skillportage.yml'))) {
+                const zh = payload?.zh
+                const result = await dialog.showMessageBox(win, {
+                  type: 'question',
+                  defaultId: 0,
+                  cancelId: 0,
+                  buttons: zh ? ['取消', '创建配置'] : ['Cancel', 'Create config'],
+                  message: zh
+                    ? '在此项目创建 skillportage.yml？'
+                    : 'Create skillportage.yml in this project?',
+                  detail: root + '\n\n.agents/skills → .claude/skills, .cursor/skills',
+                })
+                if (result.response !== 1) return {}
+                init = true
+              }
+            }
+            payload = { root, init }
+          }
+          if (action === 'scan') payload = undefined
+          if (
+            ![
+              'scan',
+              'configure',
+              'audit',
+              'prepare',
+              'commit',
+              'openProject',
+              'recentHistory',
+            ].includes(action)
+          )
             throw Error('Unsupported command')
           const value = await request(action, payload)
-          if (['scan', 'configure'].includes(action)) value.appVersion = app.getVersion()
+          if (example && action === 'prepare')
+            for (const row of value.rows) {
+              row.dest = join('~', relative(sandbox, row.dest))
+              row.source = join('~', relative(sandbox, row.source))
+            }
+          if (['scan', 'configure', 'openProject'].includes(action))
+            value.appVersion = app.getVersion()
           if (smoke && action === 'scan') value.smoke = true
           if (example && action === 'scan') {
             value.example = example
             value.showIntro = process.argv.includes('--show-intro')
             value.showAudit = process.argv.includes('--show-audit')
+            value.showConflict = process.argv.includes('--show-conflict')
+            value.showDoctor = process.argv.includes('--show-doctor')
             for (const skill of value.skills)
               skill.demoPath = join('~', relative(sandbox, skill.dir))
           }

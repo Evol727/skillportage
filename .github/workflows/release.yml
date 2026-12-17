@@ -94,5 +94,5 @@ jobs:
           fi
           sha256sum -c SHA256SUMS.txt
           gh release create "$tag" --target "$GITHUB_SHA" \
-            --title "SkillPortage $tag · Cross-agent checks, desktop fixes and CI" \
+            --title "SkillPortage $tag · Project sync, conflict review and diagnostics" \
             --notes-file notes.md SkillPortage-Windows-x64.zip SkillPortage-Demo.html "skillportage-${tag#v}.tgz" SHA256SUMS.txt
